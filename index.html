@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4A342E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>咖啡角收銀</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root{
+    --cream:#FEFADF; --cream2:#F3EDD3; --coffee:#4A342E; --coffee-l:#6F4F45;
+    --clay:#9D7834; --ink:#2B2B24; --danger:#A63A2C; --surface:#FFFDF2;
+    --muted:#6B6B5C; --line:#E4DFC6;
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Noto Sans HK","Noto Sans CJK HK","PingFang HK","Microsoft JhengHei",sans-serif;
+    background:var(--cream); color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+    overscroll-behavior-y:contain;
+  }
+  button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+  input,select,textarea{font-family:inherit;font-size:16px}
+  input::placeholder,textarea::placeholder{color:#B5AF9C;opacity:1;font-weight:400}
+
+  /* ---------- 版面 ---------- */
+  #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
+  header.topbar{
+    background:var(--coffee); color:#fff; padding:14px 16px calc(14px + env(safe-area-inset-top,0px)) 16px;
+    flex:0 0 auto;
+  }
+  header.topbar.plain{display:flex;align-items:center;gap:8px;padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:12px}
+  header.topbar h1{margin:0;font-size:22px;font-weight:800;letter-spacing:.5px}
+  header.topbar .sub{font-size:14px;opacity:.85;margin-top:3px}
+  header.topbar .grow{flex:1}
+  .iconbtn{
+    width:44px;height:44px;border-radius:12px;display:grid;place-items:center;
+    font-size:20px;color:#fff;background:rgba(255,255,255,.14)
+  }
+  .iconbtn:active{background:rgba(255,255,255,.3)}
+  main{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 12px 16px}
+  nav.tabbar{
+    flex:0 0 auto;display:flex;background:var(--surface);border-top:1px solid var(--line);
+    padding-bottom:var(--safe-b);
+  }
+  nav.tabbar button{
+    flex:1;padding:8px 0 6px;display:flex;flex-direction:column;align-items:center;gap:2px;
+    font-size:12px;color:var(--muted);font-weight:600;
+  }
+  nav.tabbar button .ic{font-size:21px;line-height:1}
+  nav.tabbar button.on{color:var(--coffee)}
+  nav.tabbar button.on .ic{transform:translateY(-1px)}
+
+  /* ---------- 貨品格 ---------- */
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  @media (min-width:640px){
+    #app{max-width:720px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+    .grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+    main{padding:16px 16px 20px}
+    .fab{right:calc(50% - 360px + 16px)}
+    .scrim{align-items:center}
+    .sheet{max-width:520px;border-radius:22px;margin:0 16px}
+  }
+  @media (min-width:1100px){
+    #app{max-width:860px}
+    .fab{right:calc(50% - 430px + 16px)}
+  }
+  .card{
+    background:var(--surface);border-radius:16px;overflow:hidden;
+    box-shadow:0 1px 3px rgba(43,43,36,.10);position:relative;cursor:pointer;
+  }
+  .card:active{transform:scale(.98)}
+  .card .thumb{aspect-ratio:1;background:var(--cream2);position:relative}
+  .card .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .card .body{padding:10px 12px 12px}
+  .card .nm{font-weight:700;font-size:15px;line-height:1.3}
+  .card .row{display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:6px}
+  .card .price{font-weight:800;color:var(--coffee);font-size:17px}
+  .card .stock{font-size:12px;color:var(--muted);font-weight:600}
+  .card .stock.low{color:var(--danger)}
+  .badge{
+    position:absolute;top:8px;right:8px;background:var(--coffee);color:#fff;
+    border-radius:99px;padding:3px 9px;font-weight:800;font-size:13px;z-index:2;
+  }
+  .badge.inline{position:static;display:inline-block;margin-bottom:4px}
+  .soldout{
+    position:absolute;inset:0;display:grid;place-items:center;
+    background:rgba(43,43,36,.45);color:#fff;font-weight:800;font-size:16px;
+  }
+  .soldtag{display:inline-block;background:var(--cream2);color:var(--muted);font-size:12px;font-weight:700;border-radius:8px;padding:2px 8px;margin-bottom:4px}
+
+  /* 類別 chip */
+  .catbar{margin:-4px -12px 10px}
+  .catwrap{position:relative}
+  .catscroll{display:flex;gap:8px;overflow-x:auto;padding:6px 12px 8px;scrollbar-width:none}
+  .catscroll::-webkit-scrollbar{display:none}
+  .catchip{
+    flex:0 0 auto;background:var(--surface);border:1.5px solid var(--line);border-radius:99px;
+    padding:7px 14px;font-size:14px;font-weight:700;color:var(--muted);white-space:nowrap;
+  }
+  .catchip.on{background:var(--coffee);border-color:var(--coffee);color:#fff}
+  .catchip .n{opacity:.6;font-size:12px;margin-left:5px}
+  .catfade{
+    position:absolute;top:0;right:0;bottom:0;width:36px;pointer-events:none;
+    background:linear-gradient(to right,transparent,var(--cream));
+  }
+  .catfade.hide{opacity:0}
+
+  /* ---------- 空狀態 ---------- */
+  .center-empty{text-align:center;padding:48px 20px}
+  .center-empty .big{font-size:48px}
+  .center-empty .h{font-weight:800;font-size:18px;margin:10px 0 6px}
+  .center-empty div{font-size:14px;color:var(--muted);line-height:1.6}
+
+  /* ---------- 底部 cart bar ---------- */
+  .cartbar{
+    flex:0 0 auto;display:flex;align-items:center;gap:10px;
+    background:var(--surface);border-top:1px solid var(--line);padding:10px 12px;
+  }
+  .cartbar .l{flex:1;min-width:0}
+  .cartbar .n{font-size:13px;color:var(--muted);font-weight:700}
+  .cartbar .t{font-size:22px;font-weight:800;color:var(--coffee)}
+  .btn-main{
+    background:var(--coffee);color:#fff;border-radius:14px;padding:14px 20px;
+    font-size:16px;font-weight:800;white-space:nowrap;
+  }
+  .btn-main:active{opacity:.85}
+  .btn-main:disabled{background:#C9C2A8;color:#fff;cursor:default}
+  .btn-ghost{
+    background:var(--surface);border:1.5px solid var(--line);border-radius:12px;
+    padding:10px 14px;font-size:14px;font-weight:700;color:var(--ink);
+  }
+  .btn-ghost:active{background:var(--cream2)}
+  .btn-danger{background:var(--danger);color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;font-weight:700}
+
+  /* ---------- sheet（彈層） ---------- */
+  .scrim{
+    position:fixed;inset:0;background:rgba(20,15,10,.45);z-index:50;
+    display:flex;align-items:flex-end;justify-content:center;
+  }
+  .sheet{
+    width:100%;max-height:92dvh;background:var(--cream);border-radius:22px 22px 0 0;
+    display:flex;flex-direction:column;padding:12px 16px calc(16px + var(--safe-b));
+    overflow:hidden;
+  }
+  .sheet > .grab,.sheet > h2{flex:0 0 auto}
+  .sheetbody{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;min-height:0;margin:0 -4px;padding:0 4px}
+  .sheet h2{margin:0 0 10px;font-size:20px}
+  .sheet .grab{width:40px;height:4px;border-radius:99px;background:var(--line);margin:0 auto 12px}
+  .sheet .rowbtns{flex:0 0 auto;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+  .sheet .rowbtns.one{display:flex}
+  .sheet .rowbtns.one .btn-main{flex:1;justify-content:center}
+  .qtyline{font-size:13px;font-weight:700;color:var(--muted);margin:-4px 0 10px}
+
+  /* ---------- 收銀 ---------- */
+  .cartline{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .cartline .nm{flex:1;font-weight:700;font-size:15px;min-width:0}
+  .cartline .amt{font-weight:800;min-width:64px;text-align:right}
+  .qbtn{
+    width:36px;height:36px;border-radius:10px;background:var(--surface);border:1.5px solid var(--line);
+    font-size:18px;font-weight:800;display:grid;place-items:center;
+  }
+  .qbtn:active{background:var(--cream2)}
+  .totalrow{display:flex;align-items:baseline;justify-content:space-between;margin:14px 0 4px}
+  .totalrow .lb{font-weight:700;color:var(--muted)}
+  .totalrow .tot{font-size:34px;font-weight:800;color:var(--coffee)}
+  .gotrow{display:flex;align-items:center;gap:10px;margin:12px 0}
+  .gotrow input{
+    flex:1;font-size:26px;font-weight:800;text-align:right;
+    border:2px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--surface);color:var(--ink);
+  }
+  .gotrow input:focus{outline:none;border-color:var(--coffee)}
+  .quickcash{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+  .quickcash button{
+    flex:1;min-width:70px;background:var(--surface);border:1.5px solid var(--line);border-radius:12px;
+    padding:10px 0;font-weight:800;font-size:15px;
+  }
+  .quickcash button:active{background:var(--cream2)}
+  .changerow{
+    display:flex;align-items:baseline;justify-content:space-between;
+    background:var(--surface);border-radius:14px;padding:12px 14px;margin:4px 0 12px;
+  }
+  .changerow .lb{font-weight:700;color:var(--muted)}
+  .changerow .v{font-size:28px;font-weight:800;color:var(--coffee)}
+  .changerow .v.neg{color:var(--danger)}
+  .ncrow{display:flex;gap:8px;margin:0 0 12px}
+  .ncrow button{
+    flex:1;min-height:52px;border-radius:14px;font-weight:800;font-size:16px;
+    background:var(--surface);border:1.5px solid var(--line);color:var(--ink);
+  }
+  .ncrow button.on{background:var(--clay);border-color:var(--clay);color:#fff}
+
+  /* 已收款畫面 */
+  .done{text-align:center;padding:26px 10px 30px}
+  .done .big{font-size:52px}
+  .done .h{font-weight:800;font-size:22px;margin:10px 0 4px}
+  .done .chg{font-size:18px;font-weight:700;color:var(--coffee);margin-bottom:20px}
+
+  /* ---------- 表單 ---------- */
+  .frow{margin:0 0 12px}
+  .frow label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:5px}
+  .frow input,.frow select{
+    width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;
+    background:var(--surface);color:var(--ink);
+  }
+  .frow input:focus,.frow select:focus{outline:none;border-color:var(--coffee)}
+  .frow2{display:flex;gap:10px}
+  .frow2 .frow{flex:1;margin-bottom:12px}
+  .hint{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+  .imgpick{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+  .imgpick .cur{
+    width:88px;height:88px;border-radius:14px;background:var(--cream2);overflow:hidden;
+    display:grid;place-items:center;font-size:30px;color:#B5AF9C;flex:0 0 auto;
+  }
+  .imgpick .cur img{width:100%;height:100%;object-fit:cover}
+  .imgpick .ops{flex:1;display:flex;flex-direction:column;gap:8px}
+
+  /* ---------- 貨品管理列 ---------- */
+  .prow{
+    display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:14px;
+    padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(43,43,36,.08);cursor:pointer;
+  }
+  .prow .th{
+    width:52px;height:52px;border-radius:10px;background:var(--cream2);overflow:hidden;flex:0 0 auto;
+    display:grid;place-items:center;font-size:22px;
+  }
+  .prow .th img{width:100%;height:100%;object-fit:cover}
+  .prow .mid{flex:1;min-width:0}
+  .prow .nm{font-weight:700;font-size:15px}
+  .prow .meta{font-size:12px;color:var(--muted);font-weight:600;margin-top:2px}
+  .prow .meta .low{color:var(--danger)}
+  .prow .pr{font-weight:800;color:var(--coffee);font-size:16px}
+  .prow .arch{opacity:.45}
+
+  /* 入貨列 */
+  .lrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .lrow .nm{flex:1;font-weight:700;font-size:14px;min-width:0}
+  .lrow input{
+    width:72px;border:1.5px solid var(--line);border-radius:10px;padding:8px;
+    text-align:right;background:var(--surface);font-weight:700;
+  }
+
+  /* ---------- 埋數 ---------- */
+  .setsec{background:var(--surface);border-radius:16px;padding:14px;margin-bottom:12px}
+  .setsec h3{margin:0 0 10px;font-size:16px}
+  .setsec .desc{font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:10px}
+  .statgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:4px}
+  .stat{background:var(--cream);border-radius:12px;padding:12px}
+  .stat .lb{font-size:12px;color:var(--muted);font-weight:700}
+  .stat .v{font-size:22px;font-weight:800;color:var(--coffee);margin-top:2px}
+  .daterow{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+  .daterow input{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--surface)}
+  .rangewrap{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  .rangewrap button{
+    background:var(--surface);border:1.5px solid var(--line);border-radius:99px;
+    padding:7px 14px;font-weight:700;font-size:13px;
+  }
+  .rangewrap button.on{background:var(--coffee);border-color:var(--coffee);color:#fff}
+  .toplist .tl{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .toplist .tl b{font-weight:800}
+  .salecard{background:var(--surface);border-radius:14px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+  .salecard .hd{display:flex;justify-content:space-between;font-weight:800;font-size:14px}
+  .salecard .li{color:var(--muted);margin-top:4px;line-height:1.5}
+  .bigbtnrow{display:flex;gap:8px}
+  .bigbtnrow .btn-main{flex:1;justify-content:center}
+
+  /* FAB */
+  .fab{
+    position:fixed;bottom:calc(150px + var(--safe-b));right:16px;z-index:40;
+    width:58px;height:58px;border-radius:50%;background:var(--coffee);color:#fff;
+    font-size:30px;font-weight:800;box-shadow:0 4px 14px rgba(43,43,36,.35);
+    display:grid;place-items:center;
+  }
+  .fab:active{transform:scale(.94)}
+
+  /* toast */
+  #toast{
+    position:fixed;left:50%;bottom:calc(170px + var(--safe-b));transform:translateX(-50%) translateY(20px);
+    background:var(--ink);color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;font-weight:700;
+    opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:86vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top"></div>
+  <main id="view"></main>
+  <div id="bottom"></div>
+</div>
+<div id="sheets"></div>
+<div id="toast"></div>
+
+<script>
+/* =========================================================
+   咖啡角收銀 — 單檔離線 PWA
+   分頁：收銀 sell · 貨品 prod · 入貨 stock · 埋數 sum · 設定 set
+   ========================================================= */
+const KEY = 'coffee-pos.v1';
+const $ = (s, el=document) => el.querySelector(s);
+const money = v => '$' + (Math.round((Number(v)||0)*100)/100).toFixed(2).replace(/\.00$/,'');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uuid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const dkey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const todayKey = () => dkey(Date.now());
+const WEEK = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
+const prettyDate = k => { const [y,m,d] = k.split('-').map(Number); const dt = new Date(y, m-1, d); return `${m}月${d}日（${WEEK[dt.getDay()]}）`; };
+const timeOf = ts => { const d = new Date(ts); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
+const r2 = v => Math.round((Number(v)||0)*100)/100;
+
+/* ---------- 資料 ---------- */
+const BLANK = () => ({ products: [], sales: [], stockLogs: [], stallName: '咖啡角', lowStockN: 3 });
+let S = BLANK();
+
+function load(){
+  S = BLANK();
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(raw){
+      const o = JSON.parse(raw);
+      S = {
+        products: Array.isArray(o.products) ? o.products : [],
+        sales: Array.isArray(o.sales) ? o.sales : [],
+        stockLogs: Array.isArray(o.stockLogs) ? o.stockLogs : [],
+        stallName: o.stallName || '咖啡角',
+        lowStockN: Number.isFinite(Number(o.lowStockN)) ? Math.max(0, Math.round(Number(o.lowStockN))) : 3
+      };
+    }
+  }catch(e){
+    try{ localStorage.setItem(KEY + '.corrupt.' + Date.now(), localStorage.getItem(KEY)); }catch(_){}
+    S = BLANK();
+  }
+  S.products.forEach(p => {
+    if(p.sortOrder == null) p.sortOrder = 0;
+    if(p.stockResetAt == null) p.stockResetAt = 0;
+    if(p.cost == null) p.cost = null;
+    if(p.cat == null) p.cat = '';
+  });
+  // 舊單沒存 name → 用 productId 查返（CSV 報告要靠佢）
+  S.sales.forEach(sl => {
+    (sl.lines || []).forEach(l => {
+      if(l.name == null || l.name === ''){
+        const pr = getProduct(l.productId);
+        l.name = pr ? pr.name : l.productId;
+      }
+    });
+  });
+}
+function save(){
+  try{
+    localStorage.setItem(KEY, JSON.stringify(S));
+    return true;
+  }catch(e){
+    toast('儲存空間滿：試下刪走幾張相或舊單');
+    return false;
+  }
+}
+
+const activeProducts = () => S.products.filter(p => !p.archived).sort((a,b) => a.sortOrder - b.sortOrder);
+const getProduct = id => S.products.find(p => p.id === id) || null;
+function soldQty(pid, since=0){
+  let n = 0;
+  for(const s of S.sales){
+    if(s.time < since) continue;
+    for(const l of s.lines) if(l.productId === pid) n += l.qty;
+  }
+  return n;
+}
+function remaining(p){
+  if(p.stock == null) return null;
+  return Math.max(0, p.stock - soldQty(p.id, p.stockResetAt || 0));
+}
+function summaryFor(key){
+  const day = S.sales.filter(s => dkey(s.time) === key);
+  let revenue = 0, items = 0;
+  const perP = new Map();
+  for(const s of day){
+    revenue += r2(s.total != null ? s.total : s.lines.reduce((a,l) => a + l.unitPrice * l.qty, 0));
+    for(const l of s.lines){
+      items += l.qty;
+      const nm = l.name != null ? l.name : (getProduct(l.productId) || {}).name || '?';
+      const p = perP.get(nm) || { name: nm, qty: 0, revenue: 0 };
+      p.qty += l.qty; p.revenue += l.unitPrice * l.qty;
+      perP.set(nm, p);
+    }
+  }
+  return {
+    key, revenue: r2(revenue), orderCount: day.length, itemCount: items,
+    avgOrder: day.length ? r2(revenue / day.length) : 0,
+    byProduct: [...perP.values()].sort((a,b) => b.qty - a.qty),
+    sales: day.slice().sort((a,b) => b.time - a.time)
+  };
+}
+
+/* ---------- 狀態 ---------- */
+let tab = 'sell';
+let cart = new Map();          // productId -> qty
+let sellCat = '全部';
+let summaryDate = todayKey();
+let sumRangeN = 1;
+let editingId = null;          // null = 新貨品
+let editImage = null;          // dataURL
+let lowFilter = false;         // 貨品頁：淨係睇低存量
+let sheetStack = [];
+
+function toast(msg){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), 1900);
+}
+
+/* ---------- 相片壓縮 ---------- */
+function compressImage(file, maxSide=760, quality=0.72){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width: w, height: h } = img;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        w = Math.round(w * scale); h = Math.round(h * scale);
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+/* =========================================================
+   畫面框架
+   ========================================================= */
+function render(){
+  renderTop();
+  try{
+    if(tab === 'sell'){ renderSell(); }
+    else if(tab === 'prod'){ renderProd(); }
+    else if(tab === 'stock'){ renderStock(); }
+    else if(tab === 'sum'){ renderSum(); }
+    else { renderSet(); }
+  }catch(e){
+    console.error('render 出錯', tab, e);
+    const v = $('#view');
+    if(v) v.innerHTML = `<div class="setsec" style="margin-top:14px">
+      <h3 style="color:var(--danger)">呢頁畫唔到</h3>
+      <div style="font-size:13px;line-height:1.6;word-break:break-all">分頁：<b>${esc(tab)}</b><br>錯誤：<code style="font-size:12px">${esc(String(e && e.message || e))}</code></div>
+      <button class="btn-ghost" style="margin-top:10px" onclick="exportData()">先匯出備份</button>
+      <div class="hint" style="margin-top:8px">將呢個畫面影俾我，就知係邊件資料出事。</div>
+    </div>`;
+  }
+  try{ renderBottom(); }catch(e){ console.error('renderBottom 出錯', e); }
+  renderSheets();
+}
+
+function renderTop(){
+  const top = $('#top');
+  if(tab === 'sell'){
+    const s = summaryFor(todayKey());
+    top.innerHTML = `<header class="topbar">
+      <h1>${esc(S.stallName)}</h1>
+      <div class="sub">今日 ${money(s.revenue)} · ${s.orderCount} 單</div>
+    </header>`;
+  } else if(tab === 'prod'){
+    top.innerHTML = `<header class="topbar plain">
+      <h1 class="grow" style="font-size:20px">貨品管理</h1>
+      <button class="iconbtn" onclick="openProdEdit(null)">＋</button>
+    </header>`;
+  } else if(tab === 'stock'){
+    top.innerHTML = `<header class="topbar plain">
+      <h1 class="grow" style="font-size:20px">入貨記錄</h1>
+    </header>`;
+  } else if(tab === 'sum'){
+    top.innerHTML = `<header class="topbar plain">
+      <h1 class="grow" style="font-size:20px">埋數</h1>
+      <button class="iconbtn" onclick="shareReport()" title="分享報告">↗</button>
+    </header>`;
+  } else {
+    top.innerHTML = `<header class="topbar plain">
+      <h1 class="grow" style="font-size:20px">設定</h1>
+    </header>`;
+  }
+}
+
+function renderBottom(){
+  const b = $('#bottom');
+  let extra = '';
+  if(tab === 'sell'){
+    let n = 0;
+    cart.forEach(q => { n += q; });
+    const t = [...cart.entries()].reduce((a, [id, q]) => {
+      const p = getProduct(id); return a + (p ? p.price * q : 0);
+    }, 0);
+    extra = `<div class="cartbar">
+      <div class="l">
+        <div class="n">${n} 件</div>
+        <div class="t">${money(t)}</div>
+      </div>
+      <button class="btn-main" ${n ? '' : 'disabled'} onclick="openCart()">🧾 埋單</button>
+    </div>`;
+  }
+  b.innerHTML = extra + `<nav class="tabbar">
+    ${navBtn('sell','☕','收銀')}${navBtn('prod','📦','貨品')}${navBtn('stock','🚚','入貨')}${navBtn('sum','📊','埋數')}${navBtn('set','⚙️','設定')}
+  </nav>`;
+}
+const navBtn = (id, ic, lb) =>
+  `<button class="${tab===id?'on':''}" onclick="go('${id}')"><span class="ic">${ic}</span>${lb}</button>`;
+
+function go(t){
+  tab = t;
+  try{ history.replaceState(null, '', '#' + t); }catch(e){}
+  render();
+}
+
+/* =========================================================
+   收銀頁
+   ========================================================= */
+function renderSell(){
+  const v = $('#view');
+  const ps = activeProducts();
+  if(!ps.length){
+    v.innerHTML = `<div class="center-empty">
+      <div class="big">☕</div>
+      <div class="h">未有貨品</div>
+      <div>去「貨品」分頁加第一件貨：名稱、價錢、數量、相片</div>
+      <button class="btn-main" style="margin-top:12px" onclick="go('prod')">去加貨品</button>
+    </div>`;
+    return;
+  }
+  const cats = sellCats();
+  const cur = cats.includes(sellCat) ? sellCat : '全部';
+  const keyOf = p => (p.cat && p.cat.trim()) || '未分類';
+  const shown = cur === '全部' ? ps : ps.filter(p => keyOf(p) === cur);
+  const nOf = c => ps.filter(p => keyOf(p) === c).length;
+  const chip = (c, n) => `<button class="catchip ${cur===c?'on':''}"
+      onclick="setSellCat('${esc(c).replace(/'/g,"\\'")}')">${esc(c)}<span class="n">${n}</span></button>`;
+
+  v.innerHTML = `<div class="catbar"><div class="catwrap">
+      <div class="catscroll">
+        ${chip('全部', ps.length)}
+        ${cats.map(c => chip(c, nOf(c))).join('')}
+      </div>
+    </div></div>
+    <div class="grid">${shown.map(sellCard).join('')}</div>`;
+}
+
+function sellCats(){
+  const m = new Map();
+  activeProducts().forEach(p => {
+    const c = (p.cat && p.cat.trim()) || '未分類';
+    m.set(c, (m.get(c) || 0) + 1);
+  });
+  return [...m.keys()].sort((a,b) => (m.get(b)-m.get(a)) || a.localeCompare(b, 'zh-Hant'));
+}
+function setSellCat(c){
+  sellCat = c || '全部';
+  render();
+}
+
+function sellCard(p){
+  const left = remaining(p);
+  const out = left !== null && left <= 0;
+  const inCart = cart.get(p.id) || 0;
+  const hasImg = !!p.image;
+  return `<div class="card ${hasImg ? '' : 'noimg'}" ${out?'':`onclick="addToCart('${p.id}')"`}>
+    ${hasImg ? `<div class="thumb">
+      <img src="${p.image}" alt="">
+      ${inCart ? `<div class="badge">×${inCart}</div>` : ''}
+      ${out ? `<div class="soldout">賣晒</div>` : ''}
+    </div>` : ''}
+    <div class="body">
+      ${!hasImg && inCart ? `<div class="badge inline">×${inCart}</div>` : ''}
+      ${!hasImg && out ? `<div class="soldtag">賣晒</div>` : ''}
+      <div class="nm">${esc(p.name)}</div>
+      ${p.cat ? `<div style="font-size:11px;color:var(--muted);font-weight:700;margin-top:2px">${esc(p.cat)}</div>` : ''}
+      <div class="row">
+        <div class="price">${money(p.price)}</div>
+        ${left !== null ? `<div class="stock ${left<=S.lowStockN?'low':''}">剩 ${left}</div>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function addToCart(id){
+  const p = getProduct(id);
+  if(!p) return;
+  const left = remaining(p);
+  const inCart = cart.get(id) || 0;
+  if(left !== null && left - inCart - 1 < 0){
+    toast('剩 ' + left + ' 件，攞唔到更多');
+    return;
+  }
+  cart.set(id, inCart + 1);
+  render();
+}
+function cartQty(id, d){
+  const p = getProduct(id);
+  const cur = cart.get(id) || 0;
+  const next = cur + d;
+  if(next <= 0) cart.delete(id);
+  else {
+    const left = remaining(p);
+    if(left !== null && next > left){ toast('剩 ' + left + ' 件'); return; }
+    cart.set(id, next);
+  }
+  render();
+}
+
+/* 收款 sheet */
+function openCart(){
+  sheetStack = [{ kind: 'pay', got: '', noChange: false }];
+  render();
+}
+function sheetPay(){
+  const sh = sheetStack[sheetStack.length - 1];
+  const lines = [...cart.entries()].map(([id, q]) => {
+    const p = getProduct(id);
+    return p ? { p, q } : null;
+  }).filter(Boolean);
+  const total = r2(lines.reduce((a, l) => a + l.p.price * l.q, 0));
+  const got = sh.got === '' ? total : Math.max(0, Number(sh.got) || 0);
+  const change = r2(got - total);
+  const quick = [total, Math.ceil(total/50)*50, Math.ceil(total/100)*100, Math.ceil(total/500)*500]
+    .filter((v,i,arr) => v > 0 && arr.indexOf(v) === i).slice(0,4);
+  return `<div class="scrim" onclick="closeSheet()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="grab"></div>
+      <h2>今單</h2>
+      <div class="sheetbody">
+        ${lines.map(l => `<div class="cartline">
+          <div class="nm">${esc(l.p.name)}</div>
+          <button class="qbtn" onclick="sheetQty('${l.p.id}',-1)">−</button>
+          <b>${l.q}</b>
+          <button class="qbtn" onclick="sheetQty('${l.p.id}',1)">＋</button>
+          <div class="amt">${money(l.p.price * l.q)}</div>
+        </div>`).join('')}
+        <div class="totalrow">
+          <div class="lb">總數</div>
+          <div class="tot">${money(total)}</div>
+        </div>
+        <div class="gotrow">
+          <div style="font-weight:700;color:var(--muted)">客人俾</div>
+          <input type="number" inputmode="decimal" step="0.5" placeholder="${total}" value="${sh.got}"
+            oninput="setGot(this.value)">
+        </div>
+        <div class="quickcash">
+          ${quick.map(q => `<button onclick="setGot(${q})">${q === total ? 'exact' : money(q)}</button>`).join('')}
+        </div>
+        <div class="changerow">
+          <div class="lb">找續</div>
+          <div class="v ${change < 0 ? 'neg' : ''}">${change < 0 ? '仲欠 ' + money(-change) : money(change)}</div>
+        </div>
+        <div class="ncrow">
+          <button class="${sh.noChange ? 'on' : ''}" onclick="toggleNoChange()">唔使找續</button>
+        </div>
+      </div>
+      <div class="rowbtns one">
+        <button class="btn-main" onclick="commitSale()">✓ 確認收款</button>
+      </div>
+    </div>
+  </div>`;
+}
+function setGot(v){
+  const sh = sheetStack[sheetStack.length - 1];
+  if(sh) sh.got = v;
+  render();
+}
+function toggleNoChange(){
+  const sh = sheetStack[sheetStack.length - 1];
+  if(sh) sh.noChange = !sh.noChange;
+  render();
+}
+function sheetQty(id, d){
+  cartQty(id, d);
+  if(cart.size === 0) closeSheet();
+}
+function closeSheet(){
+  sheetStack = [];
+  render();
+}
+function commitSale(){
+  const sh = sheetStack[sheetStack.length - 1] || { got: '', noChange: false };
+  const lines = [...cart.entries()].map(([id, q]) => {
+    const p = getProduct(id);
+    return p ? { productId: p.id, name: p.name, unitPrice: p.price, qty: q } : null;
+  }).filter(Boolean);
+  if(!lines.length){ closeSheet(); return; }
+  const total = r2(lines.reduce((a, l) => a + l.unitPrice * l.qty, 0));
+  const got = sh.got === '' || sh.noChange ? total : Math.max(total, Number(sh.got) || 0);
+  const rec = {
+    id: uuid(), time: Date.now(),
+    lines, total,
+    payMethod: '現金',
+    cashGiven: sh.noChange ? total : Number(sh.got) || 0,
+    change: sh.noChange ? 0 : r2((Number(sh.got) || 0) - total),
+    noChange: sh.noChange
+  };
+  S.sales.push(rec);
+  save();
+  sheetStack = [{ kind: 'done', rec }];
+  cart = new Map();
+  render();
+}
+function sheetDone(){
+  const rec = sheetStack[sheetStack.length - 1].rec;
+  const chg = rec.change || 0;
+  return `<div class="scrim">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="grab"></div>
+      <div class="sheetbody"><div class="done">
+        <div class="big">✓</div>
+        <div class="h">已收款 ${money(rec.total)}</div>
+        ${chg > 0 ? `<div class="chg">找續 ${money(chg)}</div>` : '<div class="chg" style="opacity:.55">exact</div>'}
+        <div class="rowbtns one" style="border-top:none;padding-top:0">
+          <button class="btn-main" onclick="cart=new Map();closeSheet();go('sell')">繼續收銀</button>
+        </div>
+      </div></div>
+    </div>
+  </div>`;
+}
+
+/* =========================================================
+   貨品管理
+   ========================================================= */
+function renderProd(){
+  const v = $('#view');
+  const ps = S.products.slice().sort((a,b) => (a.archived?1:0)-(b.archived?1:0) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'zh-Hant'));
+  const shown = lowFilter ? ps.filter(p => { const l = remaining(p); return l !== null && l <= S.lowStockN; }) : ps;
+  if(!shown.length){
+    v.innerHTML = `<div class="center-empty">
+      <div class="big">📦</div>
+      <div class="h">${lowFilter ? '冇低存量貨品' : '未有貨品'}</div>
+      <button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ 新貨品</button>
+    </div>`;
+    return;
+  }
+  v.innerHTML = `
+    <div class="rangewrap"><button class="${lowFilter?'on':''}" onclick="lowFilter=!lowFilter;render()">⚠️ 低存量</button></div>
+    ${shown.map(p => {
+      const left = remaining(p);
+      const low = left !== null && left <= S.lowStockN;
+      return `<div class="prow ${p.archived?'arch':''}" onclick="openProdEdit('${p.id}')">
+        <div class="th">${p.image ? `<img src="${p.image}" alt="">` : '☕'}</div>
+        <div class="mid">
+          <div class="nm">${esc(p.name)}${p.archived ? '（收起）' : ''}</div>
+          <div class="meta">${p.cat ? esc(p.cat) + ' · ' : ''}${p.stock == null ? '不限數量' : (low ? `<span class="low">剩 ${left}</span>` : '剩 ' + left) + (p.stockResetAt ? ' · 已重置' : '')}</div>
+        </div>
+        <div class="pr">${money(p.price)}</div>
+      </div>`;
+    }).join('')}`;
+}
+
+function openProdEdit(id){
+  editingId = id;
+  const p = id ? getProduct(id) : null;
+  editImage = p ? p.image : null;
+  sheetStack = [{ kind: 'prodEdit' }];
+  render();
+}
+function sheetProdEdit(){
+  const p = editingId ? getProduct(editingId) : null;
+  const cats = [...new Set(S.products.map(x => (x.cat||'').trim()).filter(Boolean))];
+  return `<div class="scrim" onclick="closeSheet()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="grab"></div>
+      <h2>${p ? '改貨品' : '＋ 新貨品'}</h2>
+      <div class="sheetbody">
+        <div class="imgpick">
+          <div class="cur" id="pvimg">${editImage ? `<img src="${editImage}" alt="">` : '☕'}</div>
+          <div class="ops">
+            <label class="btn-ghost" style="text-align:center">
+              📷 影相／揀相
+              <input type="file" accept="image/*" style="display:none" onchange="pickProdImg(this)">
+            </label>
+            ${editImage ? `<button class="btn-ghost" onclick="editImage=null;sheetStack=[{kind:'prodEdit'}];render()">移除相片</button>` : ''}
+          </div>
+        </div>
+        <div class="frow"><label>名稱</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="例如：咖啡、曲奇"></div>
+        <div class="frow2">
+          <div class="frow"><label>賣價 $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
+          <div class="frow"><label>成本 $（入貨用，可留空）</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="留空＝唔記"></div>
+        </div>
+        <div class="frow"><label>類別（下拉揀或自行打）</label>
+          <input id="pf-cat" list="catlist" value="${p ? esc(p.cat||'') : ''}" placeholder="咖啡／零食／其他">
+          <datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+        </div>
+        <div class="frow2">
+          <div class="frow"><label>數量</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="留空＝不限數量"></div>
+          <div class="frow" style="display:flex;align-items:flex-end;gap:8px">
+            ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 重設剩貨</button>` : ''}
+            ${p ? `<button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 放回' : '📦 收起'}</button>` : ''}
+          </div>
+        </div>
+        <div class="hint">改「數量」會由而家起重新計剩貨（即入咗新貨）。賣晒可以剔收起，歷史單據照留。</div>
+        ${p ? `<div class="frow" style="margin-top:14px"><button class="btn-danger" onclick="delProduct('${p.id}')">🗑 刪除貨品</button></div>` : ''}
+      </div>
+      <div class="rowbtns one">
+        <button class="btn-main" onclick="saveProduct()">✓ 儲存</button>
+      </div>
+    </div>
+  </div>`;
+}
+function pickProdImg(inp){
+  const f = inp.files && inp.files[0];
+  if(!f) return;
+  compressImage(f).then(d => { editImage = d; render(); });
+}
+function readProdForm(){
+  const name = ($('#pf-name').value || '').trim();
+  const price = Number($('#pf-price').value);
+  const costRaw = ($('#pf-cost').value || '').trim();
+  const cost = costRaw === '' ? null : Number(costRaw);
+  const cat = ($('#pf-cat').value || '').trim();
+  const stockRaw = ($('#pf-stock').value || '').trim();
+  const stock = stockRaw === '' ? null : Math.max(0, Math.round(Number(stockRaw)));
+  return { name, price, cost: Number.isFinite(cost) ? cost : null, cat, stock };
+}
+function saveProduct(){
+  const f = readProdForm();
+  if(!f.name){ toast('要填名稱'); return; }
+  if(!Number.isFinite(f.price) || f.price < 0){ toast('要填賣價'); return; }
+  if(editingId){
+    const p = getProduct(editingId);
+    if(p){
+      const stockChanged = (p.stock === null) !== (f.stock === null) || (p.stock != null && f.stock != null && p.stock !== f.stock);
+      p.name = f.name; p.price = r2(f.price); p.cost = f.cost; p.cat = f.cat;
+      p.image = editImage;
+      p.stock = f.stock;
+      if(stockChanged) p.stockResetAt = Date.now();   // 數量改咗 → 由而家起重新計
+    }
+  } else {
+    S.products.push({
+      id: uuid(), name: f.name, price: r2(f.price), cost: f.cost, cat: f.cat,
+      stock: f.stock, stockResetAt: Date.now(),
+      image: editImage, archived: false, sortOrder: S.products.length
+    });
+  }
+  save();
+  editingId = null; editImage = null;
+  closeSheet();
+  toast('已儲存');
+}
+function resetStock(){
+  const p = editingId ? getProduct(editingId) : null;
+  if(!p) return;
+  p.stockResetAt = Date.now();
+  save();
+  toast('已重設：由而家起賣晒先計');
+  closeSheet(); render();
+}
+function toggleArch(){
+  const p = editingId ? getProduct(editingId) : null;
+  if(!p) return;
+  p.archived = !p.archived;
+  save();
+  closeSheet();
+  toast(p.archived ? '已收起' : '已放回');
+}
+function delProduct(id){
+  const p = getProduct(id);
+  if(!p) return;
+  if(!confirm('刪除「' + p.name + '」？過去單據仍然保留。')) return;
+  S.products = S.products.filter(x => x.id !== id);
+  cart.delete(id);
+  save();
+  editingId = null; editImage = null;
+  closeSheet();
+  toast('已刪除');
+}
+
+/* =========================================================
+   入貨記錄
+   ========================================================= */
+function renderStock(){
+  const v = $('#view');
+  const ps = activeProducts();
+  const logs = S.stockLogs.slice().sort((a,b) => b.time - a.time);
+  const totalCost = logs.reduce((a, l) => {
+    const p = getProduct(l.productId);
+    return a + (l.cost != null ? l.cost : (p ? p.cost : 0) || 0) * l.qty;
+  }, 0);
+  v.innerHTML = `
+    <div class="setsec">
+      <div class="bigbtnrow">
+        <button class="btn-main" onclick="openStockIn()">＋ 入貨</button>
+      </div>
+      <div class="hint" style="margin-top:8px">撳「入貨」揀貨品＋填入咗幾多件；有成本價會自動計埋成本。</div>
+    </div>
+    <h3 style="margin:4px 2px 10px">記錄 ${logs.length ? `· 累計成本約 <b>${money(totalCost)}</b>` : ''}</h3>
+    ${logs.length ? logs.map(l => {
+      const p = getProduct(l.productId);
+      const costPart = l.cost != null ? ` · ${money(l.cost)}/件 = ${money(r2(l.cost*l.qty))}` : '';
+      return `<div class="salecard">
+        <div class="hd"><span>🚚 ${esc(l.name || (p ? p.name : '?'))} +${l.qty}</span><span>${prettyDate(dkey(l.time))} ${timeOf(l.time)}</span></div>
+        <div class="li">${l.note ? esc(l.note) : ''}${costPart}${!l.note && l.cost == null ? '' : ''}</div>
+      </div>`;
+    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">未做過入貨</div><div>入貨嗰陣登記，補貨就有紀錄</div></div>`}`;
+}
+
+function openStockIn(){
+  sheetStack = [{ kind: 'stockIn', rows: new Map() }];
+  render();
+}
+function sheetStockIn(){
+  const sh = sheetStack[sheetStack.length - 1];
+  const ps = activeProducts();
+  if(!ps.length){ closeSheet(); toast('未有用中嘅貨品，先去「貨品」加貨'); return ''; }
+  const setRow = (id, k, v) => { const r = sh.rows.get(id) || {}; r[k] = v; sh.rows.set(id, r); };
+  return `<div class="scrim" onclick="closeSheet()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="grab"></div>
+      <h2>＋ 入貨</h2>
+      <div class="sheetbody">
+        <div class="qtyline">填今批入咗幾多件（得 0 就唔會記錄）。入貨後該貨數量會自動加。</div>
+        ${ps.map(p => {
+          const r = sh.rows.get(p.id) || {};
+          const left = remaining(p);
+          const hasCost = (r.cost !== '' && r.cost != null) ? r.cost : p.cost;
+          const qty = Number(r.qty) || 0;
+          return `<div class="lrow">
+            <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">剩 ${left == null ? '—' : left}${p.cost != null ? ' · 成本 ' + money(p.cost) : ''}</div></div>
+            <input type="number" inputmode="numeric" placeholder="件" value="${r.qty != null ? r.qty : ''}"
+              oninput="stockRow('${p.id}','qty',this.value)">
+            <input type="number" inputmode="decimal" placeholder="成本/件" style="width:88px"
+              value="${r.cost != null ? r.cost : ''}"
+              oninput="stockRow('${p.id}','cost',this.value)">
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="rowbtns one">
+        <button class="btn-main" onclick="commitStockIn()">✓ 記錄入貨</button>
+      </div>
+    </div>
+  </div>`;
+}
+function stockRow(id, k, v){
+  const sh = sheetStack[sheetStack.length - 1];
+  const r = sh.rows.get(id) || {};
+  r[k] = v; sh.rows.set(id, r);
+}
+function commitStockIn(){
+  const sh = sheetStack[sheetStack.length - 1];
+  const now = Date.now();
+  let n = 0;
+  for(const [id, r] of sh.rows){
+    const qty = Math.round(Number(r.qty) || 0);
+    if(qty <= 0) continue;
+    const p = getProduct(id);
+    if(!p) continue;
+    const cost = (r.cost !== '' && r.cost != null && Number.isFinite(Number(r.cost))) ? Number(r.cost) : null;
+    S.stockLogs.push({ id: uuid(), productId: p.id, name: p.name, qty, cost, time: now });
+    // 加落目前數量：stock 由 stockResetAt 起算 — 直接 stock += qty 同 resetAt 重設計
+    p.stock = (p.stock == null ? 0 : p.stock) + qty;
+    p.stockResetAt = now;
+    if(cost != null) p.cost = r2(cost);
+    n++;
+  }
+  if(!n){ toast('未填任何件數'); return; }
+  save();
+  closeSheet();
+  toast('已記錄 ' + n + ' 項入貨');
+}
+
+/* =========================================================
+   埋數
+   ========================================================= */
+function sumDays(){
+  const out = [];
+  const today = todayKey();
+  let k = summaryDate;
+  for(let i = 0; i < (sumRangeN || 1); i++){
+    out.push(k);
+    const dt = new Date(k + 'T00:00:00');
+    dt.setDate(dt.getDate() - 1);
+    const nk = dkey(dt.getTime());
+    if(nk >= today || nk <= '1970-01-01') break;
+    k = nk;
+  }
+  return out;
+}
+function setSumRange(n){ sumRangeN = n; render(); }
+function setSumDate(k){ if(k) summaryDate = k; render(); }
+
+function renderSum(){
+  const v = $('#view');
+  const days = sumDays();
+  const sets = days.map(k => ({ key: k, s: summaryFor(k) }));
+  const all = sets.flatMap(d => d.s.sales);
+  const rev = r2(sets.reduce((a, d) => a + d.s.revenue, 0));
+  const cnt = sets.reduce((a, d) => a + d.s.orderCount, 0);
+  const items = sets.reduce((a, d) => a + d.s.itemCount, 0);
+  const perP = new Map();
+  all.forEach(sl => sl.lines.forEach(l => {
+    const nm = l.name != null ? l.name : (getProduct(l.productId) || {}).name || '?';
+    const p = perP.get(nm) || { name: nm, qty: 0, revenue: 0 };
+    p.qty += l.qty; p.revenue += l.unitPrice * l.qty;
+    perP.set(nm, p);
+  }));
+  const top = [...perP.values()].sort((a,b) => b.qty - a.qty).slice(0, 10);
+  const rangeLabel = sumRangeN === 1 ? prettyDate(summaryDate) : `最近 ${sumRangeN} 日（${days[days.length-1]} 至 ${days[0]}）`;
+  v.innerHTML = `
+    <div class="daterow">
+      <input type="date" value="${summaryDate}" max="${todayKey()}" onchange="setSumDate(this.value)">
+    </div>
+    <div class="rangewrap">
+      ${[1,3,7,14,30].map(n => `<button class="${sumRangeN===n?'on':''}" onclick="setSumRange(${n})">${n===1?'當日':'最近 ' + n + ' 日'}</button>`).join('')}
+    </div>
+    <div class="setsec">
+      <h3>${esc(rangeLabel)}</h3>
+      <div class="statgrid">
+        <div class="stat"><div class="lb">營業額</div><div class="v">${money(rev)}</div></div>
+        <div class="stat"><div class="lb">單數</div><div class="v">${cnt}</div></div>
+        <div class="stat"><div class="lb">件數</div><div class="v">${items}</div></div>
+        <div class="stat"><div class="lb">平均單</div><div class="v">${money(cnt ? rev/cnt : 0)}</div></div>
+      </div>
+    </div>
+    ${top.length ? `<div class="setsec">
+      <h3>賣最多（前 ${top.length}）</h3>
+      <div class="toplist">${top.map(t => `<div class="tl"><span>${esc(t.name)}</span><span><b>${t.qty}</b> 件 · ${money(t.revenue)}</span></div>`).join('')}</div>
+    </div>` : ''}
+    <div class="setsec">
+      <h3>CSV 總結</h3>
+      <div class="bigbtnrow">
+        <button class="btn-main" onclick="csvDownload()">⬇ 下載</button>
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="csvCopy()">複製</button>
+      </div>
+      <div class="hint">檔案格式跟市集開單：A 貨品明細（一列一貨品）、B 單據（一單一行）、C 每日總覽。</div>
+    </div>
+    <div class="setsec">
+      <h3>單據（最新 ${Math.min(all.length, 30)} 張）</h3>
+      ${all.length ? all.slice(0, 30).map(sl => `<div class="salecard">
+        <div class="hd"><span>#${(sl.id||'').slice(-4).toUpperCase()} · ${timeOf(sl.time)}</span><span>${money(sl.total)}</span></div>
+        <div class="li">${sl.lines.map(l => `${esc(l.name != null ? l.name : '?')}×${l.qty}`).join('、')} · 現金${sl.noChange ? ' · 唔使找續' : (sl.change > 0 ? ` · 找${money(sl.change)}` : '')}</div>
+      </div>`).join('') : '<div class="hint">呢段期間冇單。</div>'}
+    </div>`;
+}
+
+/* ---------- CSV ---------- */
+const CSV_HD_A = ['日期','時間','貨品','類別','單價','數量','金額'];
+const CSV_HD_B = ['日期','單號','時間','件數','應收','客人俾','找續','唔使找續','貨品明細'];
+const CSV_HD_C = ['日期','單數','件數','營業額','平均單'];
+const csvDate = ts => dkey(ts);
+function csvCell(v){
+  const s = String(v == null ? '' : v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function csvRow(arr){ return arr.map(csvCell).join(','); }
+const csvNf = n => r2(Number(n) || 0).toFixed(2);
+function csvBuild(){
+  const days = sumDays();
+  const all = days.flatMap(k => summaryFor(k).sales);
+  const A = [csvRow(CSV_HD_A)], B = [csvRow(CSV_HD_B)], C = [csvRow(CSV_HD_C)];
+  all.slice().sort((a,b) => a.time - b.time).forEach(sl => {
+    const d = csvDate(sl.time);
+    sl.lines.forEach(l => {
+      const p = getProduct(l.productId);
+      A.push(csvRow([d, timeOf(sl.time), l.name != null ? l.name : (p ? p.name : '?'), p ? p.cat || '' : '', csvNf(l.unitPrice), l.qty, csvNf(l.unitPrice * l.qty)]));
+    });
+    const tot = sl.total != null ? sl.total : sl.lines.reduce((a,l) => a + l.unitPrice * l.qty, 0);
+    B.push(csvRow([d, (sl.id||'').slice(-4).toUpperCase(), timeOf(sl.time),
+      sl.lines.reduce((a,l) => a + l.qty, 0), csvNf(tot),
+      csvNf(sl.cashGiven != null ? sl.cashGiven : tot), csvNf(sl.change || 0),
+      sl.noChange ? '是' : '否',
+      sl.lines.map(l => `${l.name != null ? l.name : '?'}×${l.qty}`).join('；')]));
+  });
+  days.forEach(k => {
+    const s = summaryFor(k);
+    if(s.orderCount) C.push(csvRow([k, s.orderCount, s.itemCount, csvNf(s.revenue), csvNf(s.avgOrder)]));
+  });
+  const parts = [];
+  if(A.length > 1) parts.push('# A · 貨品明細（一列一貨品）\n' + A.join('\r\n'));
+  if(B.length > 1) parts.push('# B · 單據（一單一行）\n' + B.join('\r\n'));
+  if(C.length > 1) parts.push('# C · 每日總覽\n' + C.join('\r\n'));
+  return { text: parts.join('\r\n\r\n'), all };
+}
+function csvName(){
+  const days = sumDays();
+  const d0 = days[days.length - 1], d1 = days[0];
+  const range = days.length > 1 ? `_${d0}_${d1}` : '';
+  return `咖啡角_${d1}${range}.csv`;
+}
+function csvDownload(){
+  const { text } = csvBuild();
+  const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = csvName();
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast('已下載 ' + csvName());
+}
+async function csvCopy(){
+  const { text } = csvBuild();
+  try{
+    await navigator.clipboard.writeText(text);
+    toast('已複製');
+  }catch(e){
+    sheetStack = [{ kind: 'csvText', text }];
+    render();
+  }
+}
+function sheetCsvText(){
+  const t = sheetStack[sheetStack.length - 1].text;
+  return `<div class="scrim" onclick="closeSheet()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="grab"></div>
+      <h2>CSV（長按全選複製）</h2>
+      <div class="sheetbody"><textarea readonly style="width:100%;height:40vh;font-size:11px;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--surface)" onclick="this.select()">${esc(t)}</textarea></div>
+      <div class="rowbtns one"><button class="btn-main" onclick="closeSheet()">關閉</button></div>
+    </div>
+  </div>`;
+}
+async function shareReport(){
+  const days = sumDays();
+  const sets = days.map(k => ({ key: k, s: summaryFor(k) }));
+  const rev = r2(sets.reduce((a, d) => a + d.s.revenue, 0));
+  const cnt = sets.reduce((a, d) => a + d.s.orderCount, 0);
+  const txt = `${S.stallName} 報告\n${sumRangeN === 1 ? prettyDate(summaryDate) : '最近 ' + sumRangeN + ' 日'}\n營業額 ${money(rev)} · ${cnt} 單`;
+  try{
+    if(navigator.share){ await navigator.share({ title: '咖啡角報告', text: txt }); return; }
+    await navigator.clipboard.writeText(txt);
+    toast('已複製報告');
+  }catch(e){}
+}
+
+/* =========================================================
+   設定
+   ========================================================= */
+function renderSet(){
+  const v = $('#view');
+  v.innerHTML = `
+    <div class="setsec">
+      <h3>檔口名</h3>
+      <input value="${esc(S.stallName)}" oninput="S.stallName=this.value;save();renderTop()" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--surface)">
+    </div>
+    <div class="setsec">
+      <h3>低存量提示（剩少過呢個數著紅）</h3>
+      <input type="number" min="0" value="${S.lowStockN}" oninput="S.lowStockN=Math.max(0,Math.round(Number(this.value)||0));save()" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--surface)">
+    </div>
+    <div class="setsec">
+      <h3>資料備份</h3>
+      <div class="desc">全部資料（貨品、單據、入貨記錄）存喺呢個瀏覽器度。清 cache 會冇晒 — 定期匯出 JSON 备份。換機／換瀏覽器就匯入還原。</div>
+      <div class="bigbtnrow">
+        <button class="btn-main" onclick="exportData()">⬇ 匯出備份</button>
+        <label class="btn-ghost" style="flex:1;text-align:center;display:grid;place-items:center">⬆ 匯入還原<input type="file" accept=".json,application/json" style="display:none" onchange="importData(this)"></label>
+      </div>
+    </div>
+    <div class="setsec">
+      <h3>清空資料</h3>
+      <div class="desc">開新一年／全新開始用。匯出咗備份先清得。</div>
+      <button class="btn-danger" onclick="wipeData()">清空全部（含單據）</button>
+    </div>
+    <div class="setsec">
+      <h3>離線用法</h3>
+      <div class="desc">呢個係 PWA：電話瀏覽器開住 → 加到主畫面，之後冇網都開到、full screen 用得。電腦版Chrome：網址列右邊安裝 icon。</div>
+    </div>`;
+}
+function exportData(){
+  const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `coffee-backup-${todayKey()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function importData(inp){
+  const f = inp.files && inp.files[0];
+  if(!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try{
+      const o = JSON.parse(rd.result);
+      if(!Array.isArray(o.products)) throw new Error('冇 products');
+      localStorage.setItem(KEY, JSON.stringify(o));
+      load();
+      render();
+      toast('已還原：' + S.products.length + ' 件貨品、' + S.sales.length + ' 張單');
+    }catch(e){
+      toast('匯入失敗：' + e.message);
+    }
+  };
+  rd.readAsText(f);
+}
+function wipeData(){
+  if(!confirm('清空全部資料（貨品、單據、入貨記錄）？')) return;
+  if(!confirm('真係清空？（備份咗未？）')) return;
+  localStorage.removeItem(KEY);
+  load();
+  cart = new Map();
+  render();
+  toast('已清空');
+}
+
+/* =========================================================
+   sheets 渲染（單層棧）
+   ========================================================= */
+function renderSheets(){
+  const el = $('#sheets');
+  const sh = sheetStack[sheetStack.length - 1];
+  if(!sh){ el.innerHTML = ''; return; }
+  try{
+    if(sh.kind === 'pay') el.innerHTML = sheetPay();
+    else if(sh.kind === 'done') el.innerHTML = sheetDone();
+    else if(sh.kind === 'prodEdit') el.innerHTML = sheetProdEdit();
+    else if(sh.kind === 'stockIn') el.innerHTML = sheetStockIn();
+    else if(sh.kind === 'csvText') el.innerHTML = sheetCsvText();
+    else el.innerHTML = '';
+  }catch(e){ console.error('sheet 出錯', e); }
+}
+
+/* ---------- 起步 ---------- */
+load();
+const h = String(location.hash || '').replace('#', '').trim();
+if(['sell','prod','stock','sum','set'].includes(h)) tab = h;
+render();
+
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
