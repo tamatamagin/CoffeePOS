@@ -786,10 +786,12 @@ function renderProd(){
   const ps = S.products.slice().sort((a,b) => (a.archived?1:0)-(b.archived?1:0) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'zh-Hant'));
   const shown = lowFilter ? ps.filter(p => { const l = remaining(p); return l !== null && l <= S.lowStockN; }) : ps;
   if(!shown.length){
+    const noItems = !ps.length;
     v.innerHTML = `<div class="center-empty">
       <div class="big">📦</div>
-      <div class="h">${lowFilter ? 'No low-stock items' : 'No items yet'}</div>
-      <button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ New item</button>
+      <div class="h">${noItems ? 'No items yet' : 'No low-stock items'}</div>
+      <div>${noItems ? 'Add your first product with name, price, stock, photo' : (lowFilter ? 'Nothing below the threshold — try adding more items or raising the limit in Settings' : '')}</div>
+      <button class="btn-main" style="margin-top:12px" onclick="${noItems ? "openProdEdit(null)" : "lowFilter=false;render()"}">${noItems ? '＋ New item' : 'Show all items'}</button>
     </div>`;
     return;
   }
