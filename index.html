@@ -152,7 +152,7 @@
     overflow:hidden;
   }
   .sheet > .grab,.sheet > h2{flex:0 0 auto}
-  .sheetbody{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;min-height:0;margin:0 -4px;padding:0 4px}
+  .sheetbody{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;min-height:0;margin:0 -4px;padding:0 4px}
   .sheet h2{margin:0 0 10px;font-size:20px}
   .sheet .grab{width:40px;height:4px;border-radius:99px;background:var(--line);margin:0 auto 12px}
   .sheet .rowbtns{flex:0 0 auto;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
@@ -174,8 +174,8 @@
   .totalrow .tot{font-size:34px;font-weight:800;color:var(--coffee)}
   .gotrow{display:flex;align-items:center;gap:10px;margin:12px 0}
   .gotrow input{
-    flex:1;font-size:26px;font-weight:800;text-align:right;
-    border:2px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--surface);color:var(--ink);
+    flex:1;min-width:0;font-size:24px;font-weight:800;text-align:right;
+    border:2px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--surface);color:var(--ink);
   }
   .gotrow input:focus{outline:none;border-color:var(--coffee)}
   .quickcash{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
@@ -192,9 +192,9 @@
   .changerow .v{font-size:28px;font-weight:800;color:var(--coffee)}
   .changerow .v.neg{color:var(--danger)}
   .rrow{display:flex;gap:8px;margin:0 0 10px}
-  .ncrow{display:flex;gap:8px;margin:0 0 12px}
+  .ncrow{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
   .ncrow button{
-    flex:1;min-height:52px;border-radius:14px;font-weight:800;font-size:16px;
+    flex:1 1 45%;min-width:130px;min-height:52px;border-radius:14px;font-weight:800;font-size:16px;
     background:var(--surface);border:1.5px solid var(--line);color:var(--ink);
   }
   .ncrow button.on{background:var(--clay);border-color:var(--clay);color:#fff}
@@ -244,10 +244,12 @@
   /* 入貨列 */
   .lrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
   .lrow .nm{flex:1;font-weight:700;font-size:14px;min-width:0}
+  .lrow{flex-wrap:wrap}
   .lrow input{
-    width:72px;border:1.5px solid var(--line);border-radius:10px;padding:8px;
+    flex:1 1 40%;min-width:72px;border:1.5px solid var(--line);border-radius:10px;padding:8px;
     text-align:right;background:var(--surface);font-weight:700;
   }
+  .lrow .nm{flex:1 1 100%}
 
   /* ---------- 埋數 ---------- */
   .setsec{background:var(--surface);border-radius:16px;padding:14px;margin-bottom:12px}
@@ -329,7 +331,7 @@ const roundLabel = m => ROUND_MODES[m] || m;
 /* ---------- 資料 ---------- */
 const ROUND_UNITS = [1, 5, 10];
 const BLANK = () => ({ products: [], sales: [], stockLogs: [], stallName: 'Coffee Corner', shopLogo: null, lowStockN: 3,
-  round: { mode: 'nearest', unit: 5 } });
+  round: { mode: 'nearest', unit: 5 }, saleSeq: {} });
 let S = BLANK();
 
 function load(){
@@ -351,6 +353,7 @@ function load(){
             unit: ROUND_UNITS.includes(Number(rd.unit)) ? Number(rd.unit) : 5
           };
         })(),
+        saleSeq: (o.saleSeq && typeof o.saleSeq === 'object') ? o.saleSeq : {},
         lowStockN: Number.isFinite(Number(o.lowStockN)) ? Math.max(0, Math.round(Number(o.lowStockN))) : 3
       };
     }
@@ -692,12 +695,12 @@ function sheetPay(){
           <div class="lb">Change</div>
           <div class="v ${change < 0 ? 'neg' : ''}">${change < 0 ? 'Short ' + money(-change) : money(change)}</div>
         </div>
-        <div class="rrow">
-          <select onchange="setRoundMode(this.value)" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+        <div class="rrow" style="flex-wrap:wrap">
+          <select onchange="setRoundMode(this.value)" style="flex:1 1 100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
             ${Object.keys(ROUND_MODES).map(m => `<option value="${m}" ${S.round.mode===m?'selected':''}>${ROUND_MODES[m]}</option>`).join('')}
             <option value="none" ${S.round.mode==='none'?'selected':''}>No rounding</option>
           </select>
-          <select onchange="setRoundUnit(this.value)" style="flex:0 0 110px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+          <select onchange="setRoundUnit(this.value)" style="flex:1 1 100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
             ${ROUND_UNITS.map(u => `<option value="${u}" ${S.round.unit===u?'selected':''}>$${u}</option>`).join('')}
           </select>
         </div>
@@ -745,8 +748,10 @@ function commitSale(){
   const gross = r2(lines.reduce((a, l) => a + l.unitPrice * l.qty, 0));
   const total = roundFor(gross, S.round.mode, S.round.unit);
   const got = sh.got === '' || sh.noChange ? total : Math.max(total, Number(sh.got) || 0);
+  const dayK = todayKey();
+  S.saleSeq[dayK] = (S.saleSeq[dayK] || 0) + 1;
   const rec = {
-    id: uuid(), time: Date.now(),
+    id: uuid(), time: Date.now(), saleNo: S.saleSeq[dayK],
     lines, total,
     payMethod: 'Cash',
     gross, roundAdj: r2(total - gross), roundMode: S.round.mode, roundUnit: S.round.unit,
@@ -837,23 +842,23 @@ function sheetProdEdit(){
             ${editImage ? `<button class="btn-ghost" onclick="editImage=null;sheetStack=[{kind:'prodEdit'}];render()">Remove photo</button>` : ''}
           </div>
         </div>
-        <div class="frow"><label>Name</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="例如：咖啡、曲奇"></div>
+        <div class="frow"><label>Name</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="e.g. 3-in-1 coffee, cookie"></div>
         <div class="frow2">
           <div class="frow"><label>Sale price $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
-          <div class="frow"><label>Cost $ (optional)</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="blank = none"></div>
+          <div class="frow"><label>Cost $ (optional)</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="optional"></div>
         </div>
         <div class="frow"><label>Category (pick or type)</label>
-          <input id="pf-cat" list="catlist" value="${p ? esc(p.cat||'') : ''}" placeholder="coffee / snacks / other">
+          <input id="pf-cat" list="catlist" value="${p ? esc(p.cat||'') : ''}" placeholder="Coffees / Snacks / Other">
           <datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
         </div>
         <div class="frow2">
-          <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="blank = unlimited"></div>
+          <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="unlimited"></div>
           <div class="frow" style="display:flex;align-items:flex-end;gap:8px">
-            ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 Reset stock</button>` : ''}
+            ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 Reset count</button>` : ''}
             ${p ? `<button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 Unarchive' : '📦 Archive'}</button>` : ''}
           </div>
         </div>
-        <div class="hint">Changing quantity resets the count from now (i.e. new stock arrived). Sold-out items can be archived; past sales are kept.</div>
+        <div class="hint">Quantity = how many you have right now. Editing it starts a fresh count from now (past sales unchanged). "Reset count" zeroes the sold-since counter without changing the number.</div>
         ${p ? `<div class="frow" style="margin-top:14px"><button class="btn-danger" onclick="delProduct('${p.id}')">🗑 Delete item</button></div>` : ''}
       </div>
       <div class="rowbtns one">
@@ -1091,7 +1096,7 @@ function renderSum(){
     <div class="setsec">
       <h3>Receipts (latest ${Math.min(all.length, 30)})</h3>
       ${all.length ? all.slice(0, 30).map(sl => `<div class="salecard">
-        <div class="hd"><span>#${(sl.id||'').slice(-4).toUpperCase()} · ${timeOf(sl.time)}</span><span>${money(sl.total)}</span></div>
+        <div class="hd"><span>#${sl.saleNo != null ? sl.saleNo : (sl.id||'').slice(-4).toUpperCase()} · ${timeOf(sl.time)}</span><span>${money(sl.total)}</span></div>
         <div class="li">${sl.lines.map(l => `${esc(l.name != null ? l.name : '?')}×${l.qty}`).join(', ')} · Cash${sl.noChange ? ' · no change' : (sl.change > 0 ? ` · change ${money(sl.change)}` : '')}</div>
       </div>`).join('') : '<div class="hint">No sales in this range.</div>'}
     </div>`;
@@ -1119,7 +1124,7 @@ function csvBuild(){
       A.push(csvRow([d, timeOf(sl.time), l.name != null ? l.name : (p ? p.name : '?'), p ? p.cat || '' : '', csvNf(l.unitPrice), l.qty, csvNf(l.unitPrice * l.qty)]));
     });
     const tot = sl.total != null ? sl.total : sl.lines.reduce((a,l) => a + l.unitPrice * l.qty, 0);
-    B.push(csvRow([d, (sl.id||'').slice(-4).toUpperCase(), timeOf(sl.time),
+    B.push(csvRow([d, sl.saleNo != null ? sl.saleNo : (sl.id||'').slice(-4).toUpperCase(), timeOf(sl.time),
       sl.lines.reduce((a,l) => a + l.qty, 0),
       csvNf(sl.gross != null ? sl.gross : tot), csvNf(sl.roundAdj || 0), csvNf(tot),
       csvNf(sl.cashGiven != null ? sl.cashGiven : tot), csvNf(sl.change || 0),
@@ -1213,7 +1218,7 @@ function renderSet(){
     </div>
     <div class="setsec">
       <h3>Default rounding (payment sheet)</h3>
-      <div class="desc">Cash rounding applied at checkout; can be changed per sale on the payment sheet. Round to $5: e.g. 1005 = 1000 (down) / 1010 (up).</div>
+      <div class="desc">Default rounding at checkout. Can be changed per sale on the payment sheet (the dropdown there). Round to $5: e.g. 1005 = 1000 (down) / 1010 (up).</div>
       <div style="display:flex;gap:8px">
         <select onchange="S.round.mode=this.value;save()" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
           ${Object.keys(ROUND_MODES).map(m => `<option value="${m}" ${S.round.mode===m?'selected':''}>${ROUND_MODES[m]}</option>`).join('')}
@@ -1237,6 +1242,13 @@ function renderSet(){
       </div>
     </div>
     <div class="setsec">
+      <h3>Sale numbers</h3>
+      <div class="desc">Each sale gets a number like <b>#1, #2…</b> that restarts every day. Reset clears the counter for today (next sale goes back to #1).</div>
+      <div class="bigbtnrow">
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="resetSaleSeq()">↺ Reset today's counter</button>
+      </div>
+    </div>
+    <div class="setsec">
       <h3>Reset all data</h3>
       <div class="desc">Fresh start. Export a backup first.</div>
       <button class="btn-danger" onclick="wipeData()">Clear everything (incl. sales)</button>
@@ -1245,6 +1257,10 @@ function renderSet(){
       <h3>Offline use</h3>
       <div class="desc">This is a PWA: open in your phone browser → Add to Home Screen; works offline, full-screen, afterwards. Desktop Chrome: install icon in the address bar.</div>
     </div>`;
+}
+function resetSaleSeq(){
+  S.saleSeq[todayKey()] = 0; save(); render();
+  toast("Today's counter reset — next sale is #1");
 }
 function pickLogo(inp){
   const f = inp.files && inp.files[0];
