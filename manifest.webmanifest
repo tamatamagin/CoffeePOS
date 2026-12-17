@@ -1,16 +1,26 @@
 {
-  "name": "咖啡角收銀",
-  "short_name": "咖啡角",
-  "description": "咖啡角收銀：開單、入貨記錄、埋數。離線用得，資料存喺機度。",
+  "name": "Coffee Corner POS",
+  "short_name": "Coffee Corner",
+  "description": "Coffee Corner POS: register, stock logs, reports. Offline, data stored on device.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#FEFADF",
   "theme_color": "#4A342E",
-  "lang": "zh-HK",
+  "lang": "en",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }

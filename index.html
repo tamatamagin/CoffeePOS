@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-HK">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#4A342E">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>咖啡角收銀</title>
+<title>Coffee Corner POS</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
@@ -37,6 +37,8 @@
   }
   header.topbar.plain{display:flex;align-items:center;gap:8px;padding-top:calc(12px + env(safe-area-inset-top,0px));padding-bottom:12px}
   header.topbar h1{margin:0;font-size:22px;font-weight:800;letter-spacing:.5px}
+  header.topbar .brandrow{display:flex;align-items:center;gap:12px}
+  .shoplogo{width:48px;height:48px;border-radius:12px;object-fit:cover;flex:0 0 auto;box-shadow:0 1px 4px rgba(0,0,0,.25)}
   header.topbar .sub{font-size:14px;opacity:.85;margin-top:3px}
   header.topbar .grow{flex:1}
   .iconbtn{
@@ -189,6 +191,7 @@
   .changerow .lb{font-weight:700;color:var(--muted)}
   .changerow .v{font-size:28px;font-weight:800;color:var(--coffee)}
   .changerow .v.neg{color:var(--danger)}
+  .rrow{display:flex;gap:8px;margin:0 0 10px}
   .ncrow{display:flex;gap:8px;margin:0 0 12px}
   .ncrow button{
     flex:1;min-height:52px;border-radius:14px;font-weight:800;font-size:16px;
@@ -299,7 +302,7 @@
 
 <script>
 /* =========================================================
-   咖啡角收銀 — 單檔離線 PWA
+   Coffee Corner POS — single-file offline PWA
    分頁：收銀 sell · 貨品 prod · 入貨 stock · 埋數 sum · 設定 set
    ========================================================= */
 const KEY = 'coffee-pos.v1';
@@ -309,13 +312,24 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const uuid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const dkey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const todayKey = () => dkey(Date.now());
-const WEEK = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
-const prettyDate = k => { const [y,m,d] = k.split('-').map(Number); const dt = new Date(y, m-1, d); return `${m}月${d}日（${WEEK[dt.getDay()]}）`; };
+const WEEK = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const prettyDate = k => { const [y,m,d] = k.split('-').map(Number); const dt = new Date(y, m-1, d); return `${MONTHS_EN[m-1]} ${d} (${WEEK[dt.getDay()]})`; };
 const timeOf = ts => { const d = new Date(ts); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
 const r2 = v => Math.round((Number(v)||0)*100)/100;
+const ROUND_MODES = { nearest:'Round to nearest', down:'Round down', up:'Round up' };
+function roundFor(amount, mode, unit){
+  if(!unit || unit <= 1 || mode === 'none') return r2(amount);
+  if(mode === 'down') return Math.floor(amount / unit) * unit;
+  if(mode === 'up') return Math.ceil(amount / unit) * unit;
+  return Math.round(amount / unit) * unit;
+}
+const roundLabel = m => ROUND_MODES[m] || m;
 
 /* ---------- 資料 ---------- */
-const BLANK = () => ({ products: [], sales: [], stockLogs: [], stallName: '咖啡角', lowStockN: 3 });
+const ROUND_UNITS = [1, 5, 10];
+const BLANK = () => ({ products: [], sales: [], stockLogs: [], stallName: 'Coffee Corner', shopLogo: null, lowStockN: 3,
+  round: { mode: 'nearest', unit: 5 } });
 let S = BLANK();
 
 function load(){
@@ -328,7 +342,15 @@ function load(){
         products: Array.isArray(o.products) ? o.products : [],
         sales: Array.isArray(o.sales) ? o.sales : [],
         stockLogs: Array.isArray(o.stockLogs) ? o.stockLogs : [],
-        stallName: o.stallName || '咖啡角',
+        stallName: o.stallName || 'Coffee Corner',
+        shopLogo: (typeof o.shopLogo === 'string' && o.shopLogo) ? o.shopLogo : null,
+        round: (() => {
+          const rd = (o.round && typeof o.round === 'object') ? o.round : {};
+          return {
+            mode: ['nearest','down','up'].includes(rd.mode) ? rd.mode : 'nearest',
+            unit: ROUND_UNITS.includes(Number(rd.unit)) ? Number(rd.unit) : 5
+          };
+        })(),
         lowStockN: Number.isFinite(Number(o.lowStockN)) ? Math.max(0, Math.round(Number(o.lowStockN))) : 3
       };
     }
@@ -357,7 +379,7 @@ function save(){
     localStorage.setItem(KEY, JSON.stringify(S));
     return true;
   }catch(e){
-    toast('儲存空間滿：試下刪走幾張相或舊單');
+    toast('Storage full: remove some photos or old sales');
     return false;
   }
 }
@@ -401,12 +423,12 @@ function summaryFor(key){
 /* ---------- 狀態 ---------- */
 let tab = 'sell';
 let cart = new Map();          // productId -> qty
-let sellCat = '全部';
+let sellCat = 'All';
 let summaryDate = todayKey();
 let sumRangeN = 1;
-let editingId = null;          // null = 新貨品
+let editingId = null;          // null = new item
 let editImage = null;          // dataURL
-let lowFilter = false;         // 貨品頁：淨係睇低存量
+let lowFilter = false;         // Items page: low stock only
 let sheetStack = [];
 
 function toast(msg){
@@ -452,16 +474,16 @@ function render(){
     else if(tab === 'sum'){ renderSum(); }
     else { renderSet(); }
   }catch(e){
-    console.error('render 出錯', tab, e);
+    console.error('render error', tab, e);
     const v = $('#view');
     if(v) v.innerHTML = `<div class="setsec" style="margin-top:14px">
-      <h3 style="color:var(--danger)">呢頁畫唔到</h3>
-      <div style="font-size:13px;line-height:1.6;word-break:break-all">分頁：<b>${esc(tab)}</b><br>錯誤：<code style="font-size:12px">${esc(String(e && e.message || e))}</code></div>
-      <button class="btn-ghost" style="margin-top:10px" onclick="exportData()">先匯出備份</button>
-      <div class="hint" style="margin-top:8px">將呢個畫面影俾我，就知係邊件資料出事。</div>
+      <h3 style="color:var(--danger)">This page failed to render</h3>
+      <div style="font-size:13px;line-height:1.6;word-break:break-all">Tab: <b>${esc(tab)}</b><br>Error: <code style="font-size:12px">${esc(String(e && e.message || e))}</code></div>
+      <button class="btn-ghost" style="margin-top:10px" onclick="exportData()">Export a backup first</button>
+      <div class="hint" style="margin-top:8px">Screenshot this so I can find the bad data.</div>
     </div>`;
   }
-  try{ renderBottom(); }catch(e){ console.error('renderBottom 出錯', e); }
+  try{ renderBottom(); }catch(e){ console.error('renderBottom error', e); }
   renderSheets();
 }
 
@@ -470,26 +492,31 @@ function renderTop(){
   if(tab === 'sell'){
     const s = summaryFor(todayKey());
     top.innerHTML = `<header class="topbar">
-      <h1>${esc(S.stallName)}</h1>
-      <div class="sub">今日 ${money(s.revenue)} · ${s.orderCount} 單</div>
+      <div class="brandrow">
+        ${S.shopLogo ? `<img class="shoplogo" src="${S.shopLogo}" alt="">` : ''}
+        <div>
+          <h1>${esc(S.stallName)}</h1>
+          <div class="sub">Today ${money(s.revenue)} · ${s.orderCount} orders</div>
+        </div>
+      </div>
     </header>`;
   } else if(tab === 'prod'){
     top.innerHTML = `<header class="topbar plain">
-      <h1 class="grow" style="font-size:20px">貨品管理</h1>
+      <h1 class="grow" style="font-size:20px">Items</h1>
       <button class="iconbtn" onclick="openProdEdit(null)">＋</button>
     </header>`;
   } else if(tab === 'stock'){
     top.innerHTML = `<header class="topbar plain">
-      <h1 class="grow" style="font-size:20px">入貨記錄</h1>
+      <h1 class="grow" style="font-size:20px">Stock logs</h1>
     </header>`;
   } else if(tab === 'sum'){
     top.innerHTML = `<header class="topbar plain">
-      <h1 class="grow" style="font-size:20px">埋數</h1>
-      <button class="iconbtn" onclick="shareReport()" title="分享報告">↗</button>
+      <h1 class="grow" style="font-size:20px">Reports</h1>
+      <button class="iconbtn" onclick="shareReport()" title="Share report">↗</button>
     </header>`;
   } else {
     top.innerHTML = `<header class="topbar plain">
-      <h1 class="grow" style="font-size:20px">設定</h1>
+      <h1 class="grow" style="font-size:20px">Settings</h1>
     </header>`;
   }
 }
@@ -500,19 +527,20 @@ function renderBottom(){
   if(tab === 'sell'){
     let n = 0;
     cart.forEach(q => { n += q; });
-    const t = [...cart.entries()].reduce((a, [id, q]) => {
+    const t0 = [...cart.entries()].reduce((a, [id, q]) => {
       const p = getProduct(id); return a + (p ? p.price * q : 0);
     }, 0);
+    const t = roundFor(r2(t0), S.round.mode, S.round.unit);
     extra = `<div class="cartbar">
       <div class="l">
-        <div class="n">${n} 件</div>
-        <div class="t">${money(t)}</div>
+        <div class="n">${n} items</div>
+        <div class="t">${money(t)}${t !== r2(t0) ? ' <span style="font-size:12px;font-weight:700;color:var(--muted)">(' + money(t0) + ' rounded)</span>' : ''}</div>
       </div>
-      <button class="btn-main" ${n ? '' : 'disabled'} onclick="openCart()">🧾 埋單</button>
+      <button class="btn-main" ${n ? '' : 'disabled'} onclick="openCart()">🧾 Checkout</button>
     </div>`;
   }
   b.innerHTML = extra + `<nav class="tabbar">
-    ${navBtn('sell','☕','收銀')}${navBtn('prod','📦','貨品')}${navBtn('stock','🚚','入貨')}${navBtn('sum','📊','埋數')}${navBtn('set','⚙️','設定')}
+    ${navBtn('sell','☕','Register')}${navBtn('prod','📦','Items')}${navBtn('stock','🚚','Stock')}${navBtn('sum','📊','Reports')}${navBtn('set','⚙️','Settings')}
   </nav>`;
 }
 const navBtn = (id, ic, lb) =>
@@ -533,23 +561,23 @@ function renderSell(){
   if(!ps.length){
     v.innerHTML = `<div class="center-empty">
       <div class="big">☕</div>
-      <div class="h">未有貨品</div>
-      <div>去「貨品」分頁加第一件貨：名稱、價錢、數量、相片</div>
-      <button class="btn-main" style="margin-top:12px" onclick="go('prod')">去加貨品</button>
+      <div class="h">No items yet</div>
+      <div>Go to the Items tab to add your first product: name, price, stock, photo</div>
+      <button class="btn-main" style="margin-top:12px" onclick="go('prod')">Add items</button>
     </div>`;
     return;
   }
   const cats = sellCats();
-  const cur = cats.includes(sellCat) ? sellCat : '全部';
-  const keyOf = p => (p.cat && p.cat.trim()) || '未分類';
-  const shown = cur === '全部' ? ps : ps.filter(p => keyOf(p) === cur);
+  const cur = cats.includes(sellCat) ? sellCat : 'All';
+  const keyOf = p => (p.cat && p.cat.trim()) || 'Uncategorized';
+  const shown = cur === 'All' ? ps : ps.filter(p => keyOf(p) === cur);
   const nOf = c => ps.filter(p => keyOf(p) === c).length;
   const chip = (c, n) => `<button class="catchip ${cur===c?'on':''}"
       onclick="setSellCat('${esc(c).replace(/'/g,"\\'")}')">${esc(c)}<span class="n">${n}</span></button>`;
 
   v.innerHTML = `<div class="catbar"><div class="catwrap">
       <div class="catscroll">
-        ${chip('全部', ps.length)}
+        ${chip('All', ps.length)}
         ${cats.map(c => chip(c, nOf(c))).join('')}
       </div>
     </div></div>
@@ -559,13 +587,13 @@ function renderSell(){
 function sellCats(){
   const m = new Map();
   activeProducts().forEach(p => {
-    const c = (p.cat && p.cat.trim()) || '未分類';
+    const c = (p.cat && p.cat.trim()) || 'Uncategorized';
     m.set(c, (m.get(c) || 0) + 1);
   });
   return [...m.keys()].sort((a,b) => (m.get(b)-m.get(a)) || a.localeCompare(b, 'zh-Hant'));
 }
 function setSellCat(c){
-  sellCat = c || '全部';
+  sellCat = c || 'All';
   render();
 }
 
@@ -578,16 +606,16 @@ function sellCard(p){
     ${hasImg ? `<div class="thumb">
       <img src="${p.image}" alt="">
       ${inCart ? `<div class="badge">×${inCart}</div>` : ''}
-      ${out ? `<div class="soldout">賣晒</div>` : ''}
+      ${out ? `<div class="soldout">Sold out</div>` : ''}
     </div>` : ''}
     <div class="body">
       ${!hasImg && inCart ? `<div class="badge inline">×${inCart}</div>` : ''}
-      ${!hasImg && out ? `<div class="soldtag">賣晒</div>` : ''}
+      ${!hasImg && out ? `<div class="soldtag">Sold out</div>` : ''}
       <div class="nm">${esc(p.name)}</div>
       ${p.cat ? `<div style="font-size:11px;color:var(--muted);font-weight:700;margin-top:2px">${esc(p.cat)}</div>` : ''}
       <div class="row">
         <div class="price">${money(p.price)}</div>
-        ${left !== null ? `<div class="stock ${left<=S.lowStockN?'low':''}">剩 ${left}</div>` : ''}
+        ${left !== null ? `<div class="stock ${left<=S.lowStockN?'low':''}">${left} left</div>` : ''}
       </div>
     </div>
   </div>`;
@@ -599,7 +627,7 @@ function addToCart(id){
   const left = remaining(p);
   const inCart = cart.get(id) || 0;
   if(left !== null && left - inCart - 1 < 0){
-    toast('剩 ' + left + ' 件，攞唔到更多');
+    toast('Only ' + left + ' left');
     return;
   }
   cart.set(id, inCart + 1);
@@ -612,7 +640,7 @@ function cartQty(id, d){
   if(next <= 0) cart.delete(id);
   else {
     const left = remaining(p);
-    if(left !== null && next > left){ toast('剩 ' + left + ' 件'); return; }
+    if(left !== null && next > left){ toast(left + ' left'); return; }
     cart.set(id, next);
   }
   render();
@@ -629,15 +657,17 @@ function sheetPay(){
     const p = getProduct(id);
     return p ? { p, q } : null;
   }).filter(Boolean);
-  const total = r2(lines.reduce((a, l) => a + l.p.price * l.q, 0));
+  const gross = r2(lines.reduce((a, l) => a + l.p.price * l.q, 0));
+  const total = roundFor(gross, S.round.mode, S.round.unit);
   const got = sh.got === '' ? total : Math.max(0, Number(sh.got) || 0);
   const change = r2(got - total);
-  const quick = [total, Math.ceil(total/50)*50, Math.ceil(total/100)*100, Math.ceil(total/500)*500]
-    .filter((v,i,arr) => v > 0 && arr.indexOf(v) === i).slice(0,4);
+  const DENOMS = [10, 25, 50, 100, 200, 500];   // 貨幣面值（total 一定係呢啲嘅倍數）
+  // exact + 面值 ≥ total 嗰啲，最多 4 粒，由細到大
+  const quick = [total, ...DENOMS.filter(d => d >= total)].slice(0, 4);
   return `<div class="scrim" onclick="closeSheet()">
     <div class="sheet" onclick="event.stopPropagation()">
       <div class="grab"></div>
-      <h2>今單</h2>
+      <h2>Current order</h2>
       <div class="sheetbody">
         ${lines.map(l => `<div class="cartline">
           <div class="nm">${esc(l.p.name)}</div>
@@ -647,11 +677,11 @@ function sheetPay(){
           <div class="amt">${money(l.p.price * l.q)}</div>
         </div>`).join('')}
         <div class="totalrow">
-          <div class="lb">總數</div>
+          <div class="lb">Total${total !== gross ? ' <span style="font-size:12px;font-weight:600;color:var(--muted)">(' + money(gross) + ' ' + roundLabel(S.round.mode) + ' $' + S.round.unit + ')</span>' : ''}</div>
           <div class="tot">${money(total)}</div>
         </div>
         <div class="gotrow">
-          <div style="font-weight:700;color:var(--muted)">客人俾</div>
+          <div style="font-weight:700;color:var(--muted)">Customer gave</div>
           <input type="number" inputmode="decimal" step="0.5" placeholder="${total}" value="${sh.got}"
             oninput="setGot(this.value)">
         </div>
@@ -659,15 +689,24 @@ function sheetPay(){
           ${quick.map(q => `<button onclick="setGot(${q})">${q === total ? 'exact' : money(q)}</button>`).join('')}
         </div>
         <div class="changerow">
-          <div class="lb">找續</div>
-          <div class="v ${change < 0 ? 'neg' : ''}">${change < 0 ? '仲欠 ' + money(-change) : money(change)}</div>
+          <div class="lb">Change</div>
+          <div class="v ${change < 0 ? 'neg' : ''}">${change < 0 ? 'Short ' + money(-change) : money(change)}</div>
+        </div>
+        <div class="rrow">
+          <select onchange="setRoundMode(this.value)" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+            ${Object.keys(ROUND_MODES).map(m => `<option value="${m}" ${S.round.mode===m?'selected':''}>${ROUND_MODES[m]}</option>`).join('')}
+            <option value="none" ${S.round.mode==='none'?'selected':''}>No rounding</option>
+          </select>
+          <select onchange="setRoundUnit(this.value)" style="flex:0 0 110px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+            ${ROUND_UNITS.map(u => `<option value="${u}" ${S.round.unit===u?'selected':''}>$${u}</option>`).join('')}
+          </select>
         </div>
         <div class="ncrow">
-          <button class="${sh.noChange ? 'on' : ''}" onclick="toggleNoChange()">唔使找續</button>
+          <button class="${sh.noChange ? 'on' : ''}" onclick="toggleNoChange()">No change</button>
         </div>
       </div>
       <div class="rowbtns one">
-        <button class="btn-main" onclick="commitSale()">✓ 確認收款</button>
+        <button class="btn-main" onclick="commitSale()">✓ Confirm payment</button>
       </div>
     </div>
   </div>`;
@@ -676,6 +715,12 @@ function setGot(v){
   const sh = sheetStack[sheetStack.length - 1];
   if(sh) sh.got = v;
   render();
+}
+function setRoundMode(v){
+  S.round.mode = v; save(); render();
+}
+function setRoundUnit(v){
+  S.round.unit = Number(v) || 5; save(); render();
 }
 function toggleNoChange(){
   const sh = sheetStack[sheetStack.length - 1];
@@ -697,12 +742,14 @@ function commitSale(){
     return p ? { productId: p.id, name: p.name, unitPrice: p.price, qty: q } : null;
   }).filter(Boolean);
   if(!lines.length){ closeSheet(); return; }
-  const total = r2(lines.reduce((a, l) => a + l.unitPrice * l.qty, 0));
+  const gross = r2(lines.reduce((a, l) => a + l.unitPrice * l.qty, 0));
+  const total = roundFor(gross, S.round.mode, S.round.unit);
   const got = sh.got === '' || sh.noChange ? total : Math.max(total, Number(sh.got) || 0);
   const rec = {
     id: uuid(), time: Date.now(),
     lines, total,
-    payMethod: '現金',
+    payMethod: 'Cash',
+    gross, roundAdj: r2(total - gross), roundMode: S.round.mode, roundUnit: S.round.unit,
     cashGiven: sh.noChange ? total : Number(sh.got) || 0,
     change: sh.noChange ? 0 : r2((Number(sh.got) || 0) - total),
     noChange: sh.noChange
@@ -721,10 +768,10 @@ function sheetDone(){
       <div class="grab"></div>
       <div class="sheetbody"><div class="done">
         <div class="big">✓</div>
-        <div class="h">已收款 ${money(rec.total)}</div>
-        ${chg > 0 ? `<div class="chg">找續 ${money(chg)}</div>` : '<div class="chg" style="opacity:.55">exact</div>'}
+        <div class="h">Paid ${money(rec.total)}</div>
+        ${chg > 0 ? `<div class="chg">Change ${money(chg)}</div>` : '<div class="chg" style="opacity:.55">exact</div>'}
         <div class="rowbtns one" style="border-top:none;padding-top:0">
-          <button class="btn-main" onclick="cart=new Map();closeSheet();go('sell')">繼續收銀</button>
+          <button class="btn-main" onclick="cart=new Map();closeSheet();go('sell')">Next order</button>
         </div>
       </div></div>
     </div>
@@ -741,21 +788,21 @@ function renderProd(){
   if(!shown.length){
     v.innerHTML = `<div class="center-empty">
       <div class="big">📦</div>
-      <div class="h">${lowFilter ? '冇低存量貨品' : '未有貨品'}</div>
-      <button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ 新貨品</button>
+      <div class="h">${lowFilter ? 'No low-stock items' : 'No items yet'}</div>
+      <button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ New item</button>
     </div>`;
     return;
   }
   v.innerHTML = `
-    <div class="rangewrap"><button class="${lowFilter?'on':''}" onclick="lowFilter=!lowFilter;render()">⚠️ 低存量</button></div>
+    <div class="rangewrap"><button class="${lowFilter?'on':''}" onclick="lowFilter=!lowFilter;render()">⚠️ Low stock</button></div>
     ${shown.map(p => {
       const left = remaining(p);
       const low = left !== null && left <= S.lowStockN;
       return `<div class="prow ${p.archived?'arch':''}" onclick="openProdEdit('${p.id}')">
         <div class="th">${p.image ? `<img src="${p.image}" alt="">` : '☕'}</div>
         <div class="mid">
-          <div class="nm">${esc(p.name)}${p.archived ? '（收起）' : ''}</div>
-          <div class="meta">${p.cat ? esc(p.cat) + ' · ' : ''}${p.stock == null ? '不限數量' : (low ? `<span class="low">剩 ${left}</span>` : '剩 ' + left) + (p.stockResetAt ? ' · 已重置' : '')}</div>
+          <div class="nm">${esc(p.name)}${p.archived ? ' (archived)' : ''}</div>
+          <div class="meta">${p.cat ? esc(p.cat) + ' · ' : ''}${p.stock == null ? 'Unlimited' : (low ? `<span class="low">${left} left</span>` : left + ' left') + (p.stockResetAt ? ' · reset' : '')}</div>
         </div>
         <div class="pr">${money(p.price)}</div>
       </div>`;
@@ -775,39 +822,39 @@ function sheetProdEdit(){
   return `<div class="scrim" onclick="closeSheet()">
     <div class="sheet" onclick="event.stopPropagation()">
       <div class="grab"></div>
-      <h2>${p ? '改貨品' : '＋ 新貨品'}</h2>
+      <h2>${p ? 'Edit item' : '＋ New item'}</h2>
       <div class="sheetbody">
         <div class="imgpick">
           <div class="cur" id="pvimg">${editImage ? `<img src="${editImage}" alt="">` : '☕'}</div>
           <div class="ops">
             <label class="btn-ghost" style="text-align:center">
-              📷 影相／揀相
+              📷 Photo
               <input type="file" accept="image/*" style="display:none" onchange="pickProdImg(this)">
             </label>
-            ${editImage ? `<button class="btn-ghost" onclick="editImage=null;sheetStack=[{kind:'prodEdit'}];render()">移除相片</button>` : ''}
+            ${editImage ? `<button class="btn-ghost" onclick="editImage=null;sheetStack=[{kind:'prodEdit'}];render()">Remove photo</button>` : ''}
           </div>
         </div>
-        <div class="frow"><label>名稱</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="例如：咖啡、曲奇"></div>
+        <div class="frow"><label>Name</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="例如：咖啡、曲奇"></div>
         <div class="frow2">
-          <div class="frow"><label>賣價 $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
-          <div class="frow"><label>成本 $（入貨用，可留空）</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="留空＝唔記"></div>
+          <div class="frow"><label>Sale price $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
+          <div class="frow"><label>Cost $ (optional)</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="blank = none"></div>
         </div>
-        <div class="frow"><label>類別（下拉揀或自行打）</label>
-          <input id="pf-cat" list="catlist" value="${p ? esc(p.cat||'') : ''}" placeholder="咖啡／零食／其他">
+        <div class="frow"><label>Category (pick or type)</label>
+          <input id="pf-cat" list="catlist" value="${p ? esc(p.cat||'') : ''}" placeholder="coffee / snacks / other">
           <datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
         </div>
         <div class="frow2">
-          <div class="frow"><label>數量</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="留空＝不限數量"></div>
+          <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="blank = unlimited"></div>
           <div class="frow" style="display:flex;align-items:flex-end;gap:8px">
-            ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 重設剩貨</button>` : ''}
-            ${p ? `<button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 放回' : '📦 收起'}</button>` : ''}
+            ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 Reset stock</button>` : ''}
+            ${p ? `<button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 Unarchive' : '📦 Archive'}</button>` : ''}
           </div>
         </div>
-        <div class="hint">改「數量」會由而家起重新計剩貨（即入咗新貨）。賣晒可以剔收起，歷史單據照留。</div>
-        ${p ? `<div class="frow" style="margin-top:14px"><button class="btn-danger" onclick="delProduct('${p.id}')">🗑 刪除貨品</button></div>` : ''}
+        <div class="hint">Changing quantity resets the count from now (i.e. new stock arrived). Sold-out items can be archived; past sales are kept.</div>
+        ${p ? `<div class="frow" style="margin-top:14px"><button class="btn-danger" onclick="delProduct('${p.id}')">🗑 Delete item</button></div>` : ''}
       </div>
       <div class="rowbtns one">
-        <button class="btn-main" onclick="saveProduct()">✓ 儲存</button>
+        <button class="btn-main" onclick="saveProduct()">✓ Save</button>
       </div>
     </div>
   </div>`;
@@ -850,7 +897,7 @@ function saveProduct(){
   save();
   editingId = null; editImage = null;
   closeSheet();
-  toast('已儲存');
+  toast('Saved');
 }
 function resetStock(){
   const p = editingId ? getProduct(editingId) : null;
@@ -871,13 +918,13 @@ function toggleArch(){
 function delProduct(id){
   const p = getProduct(id);
   if(!p) return;
-  if(!confirm('刪除「' + p.name + '」？過去單據仍然保留。')) return;
+  if(!confirm('Delete \"' + p.name + '\"? Past sales are kept.')) return;
   S.products = S.products.filter(x => x.id !== id);
   cart.delete(id);
   save();
   editingId = null; editImage = null;
   closeSheet();
-  toast('已刪除');
+  toast('Deleted');
 }
 
 /* =========================================================
@@ -894,19 +941,19 @@ function renderStock(){
   v.innerHTML = `
     <div class="setsec">
       <div class="bigbtnrow">
-        <button class="btn-main" onclick="openStockIn()">＋ 入貨</button>
+        <button class="btn-main" onclick="openStockIn()">＋ Add stock</button>
       </div>
-      <div class="hint" style="margin-top:8px">撳「入貨」揀貨品＋填入咗幾多件；有成本價會自動計埋成本。</div>
+      <div class="hint" style="margin-top:8px">Tap &ldquo;Add stock&rdquo;, enter quantities; costs are computed automatically when set.</div>
     </div>
-    <h3 style="margin:4px 2px 10px">記錄 ${logs.length ? `· 累計成本約 <b>${money(totalCost)}</b>` : ''}</h3>
+    <h3 style="margin:4px 2px 10px">Logs ${logs.length ? `· cumulative cost ≈ <b>${money(totalCost)}</b>` : ''}</h3>
     ${logs.length ? logs.map(l => {
       const p = getProduct(l.productId);
-      const costPart = l.cost != null ? ` · ${money(l.cost)}/件 = ${money(r2(l.cost*l.qty))}` : '';
+      const costPart = l.cost != null ? ` · ${money(l.cost)}/unit = ${money(r2(l.cost*l.qty))}` : '';
       return `<div class="salecard">
         <div class="hd"><span>🚚 ${esc(l.name || (p ? p.name : '?'))} +${l.qty}</span><span>${prettyDate(dkey(l.time))} ${timeOf(l.time)}</span></div>
         <div class="li">${l.note ? esc(l.note) : ''}${costPart}${!l.note && l.cost == null ? '' : ''}</div>
       </div>`;
-    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">未做過入貨</div><div>入貨嗰陣登記，補貨就有紀錄</div></div>`}`;
+    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">No stock logs yet</div><div>Log each batch to keep restock records</div></div>`}`;
 }
 
 function openStockIn(){
@@ -916,31 +963,31 @@ function openStockIn(){
 function sheetStockIn(){
   const sh = sheetStack[sheetStack.length - 1];
   const ps = activeProducts();
-  if(!ps.length){ closeSheet(); toast('未有用中嘅貨品，先去「貨品」加貨'); return ''; }
+  if(!ps.length){ closeSheet(); toast('No active items — add some in Items first'); return ''; }
   const setRow = (id, k, v) => { const r = sh.rows.get(id) || {}; r[k] = v; sh.rows.set(id, r); };
   return `<div class="scrim" onclick="closeSheet()">
     <div class="sheet" onclick="event.stopPropagation()">
       <div class="grab"></div>
-      <h2>＋ 入貨</h2>
+      <h2>＋ Add stock</h2>
       <div class="sheetbody">
-        <div class="qtyline">填今批入咗幾多件（得 0 就唔會記錄）。入貨後該貨數量會自動加。</div>
+        <div class="qtyline">Enter how many units arrived this batch (0 = not logged). Stock is added automatically.</div>
         ${ps.map(p => {
           const r = sh.rows.get(p.id) || {};
           const left = remaining(p);
           const hasCost = (r.cost !== '' && r.cost != null) ? r.cost : p.cost;
           const qty = Number(r.qty) || 0;
           return `<div class="lrow">
-            <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">剩 ${left == null ? '—' : left}${p.cost != null ? ' · 成本 ' + money(p.cost) : ''}</div></div>
-            <input type="number" inputmode="numeric" placeholder="件" value="${r.qty != null ? r.qty : ''}"
+            <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">${left == null ? '—' : left + ' left'}${p.cost != null ? '  · cost ' + money(p.cost) : ''}</div></div>
+            <input type="number" inputmode="numeric" placeholder="qty" value="${r.qty != null ? r.qty : ''}"
               oninput="stockRow('${p.id}','qty',this.value)">
-            <input type="number" inputmode="decimal" placeholder="成本/件" style="width:88px"
+            <input type="number" inputmode="decimal" placeholder="cost/unit" style="width:88px"
               value="${r.cost != null ? r.cost : ''}"
               oninput="stockRow('${p.id}','cost',this.value)">
           </div>`;
         }).join('')}
       </div>
       <div class="rowbtns one">
-        <button class="btn-main" onclick="commitStockIn()">✓ 記錄入貨</button>
+        <button class="btn-main" onclick="commitStockIn()">✓ Save log</button>
       </div>
     </div>
   </div>`;
@@ -967,10 +1014,10 @@ function commitStockIn(){
     if(cost != null) p.cost = r2(cost);
     n++;
   }
-  if(!n){ toast('未填任何件數'); return; }
+  if(!n){ toast('No quantities entered'); return; }
   save();
   closeSheet();
-  toast('已記錄 ' + n + ' 項入貨');
+  toast('Stock-in logged: ' + n);
 }
 
 /* =========================================================
@@ -1009,48 +1056,48 @@ function renderSum(){
     perP.set(nm, p);
   }));
   const top = [...perP.values()].sort((a,b) => b.qty - a.qty).slice(0, 10);
-  const rangeLabel = sumRangeN === 1 ? prettyDate(summaryDate) : `最近 ${sumRangeN} 日（${days[days.length-1]} 至 ${days[0]}）`;
+  const rangeLabel = sumRangeN === 1 ? prettyDate(summaryDate) : `Last ${sumRangeN} days (${days[days.length-1]} to ${days[0]})`;
   v.innerHTML = `
     <div class="daterow">
       <input type="date" value="${summaryDate}" max="${todayKey()}" onchange="setSumDate(this.value)">
     </div>
     <div class="rangewrap">
-      ${[1,3,7,14,30].map(n => `<button class="${sumRangeN===n?'on':''}" onclick="setSumRange(${n})">${n===1?'當日':'最近 ' + n + ' 日'}</button>`).join('')}
+      ${[1,3,7,14,30].map(n => `<button class="${sumRangeN===n?'on':''}" onclick="setSumRange(${n})">${n===1?'Today':'Last ' + n + ' days'}</button>`).join('')}
     </div>
     <div class="setsec">
       <h3>${esc(rangeLabel)}</h3>
       <div class="statgrid">
-        <div class="stat"><div class="lb">營業額</div><div class="v">${money(rev)}</div></div>
-        <div class="stat"><div class="lb">單數</div><div class="v">${cnt}</div></div>
-        <div class="stat"><div class="lb">件數</div><div class="v">${items}</div></div>
-        <div class="stat"><div class="lb">平均單</div><div class="v">${money(cnt ? rev/cnt : 0)}</div></div>
+        <div class="stat"><div class="lb">Revenue</div><div class="v">${money(rev)}</div></div>
+        <div class="stat"><div class="lb">Orders</div><div class="v">${cnt}</div></div>
+        <div class="stat"><div class="lb">Items</div><div class="v">${items}</div></div>
+        <div class="stat"><div class="lb">Avg order</div><div class="v">${money(cnt ? rev/cnt : 0)}</div></div>
       </div>
     </div>
     ${top.length ? `<div class="setsec">
-      <h3>賣最多（前 ${top.length}）</h3>
-      <div class="toplist">${top.map(t => `<div class="tl"><span>${esc(t.name)}</span><span><b>${t.qty}</b> 件 · ${money(t.revenue)}</span></div>`).join('')}</div>
+      <h3>Top sellers (top ${top.length})</h3>
+      <div class="toplist">${top.map(t => `<div class="tl"><span>${esc(t.name)}</span><span><b>${t.qty}</b> × ${money(t.revenue)}</span></div>`).join('')}</div>
     </div>` : ''}
     <div class="setsec">
-      <h3>CSV 總結</h3>
+      <h3>CSV export</h3>
       <div class="bigbtnrow">
-        <button class="btn-main" onclick="csvDownload()">⬇ 下載</button>
-        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="csvCopy()">複製</button>
+        <button class="btn-main" onclick="csvDownload()">⬇ Download</button>
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="csvCopy()">Copy</button>
       </div>
-      <div class="hint">檔案格式跟市集開單：A 貨品明細（一列一貨品）、B 單據（一單一行）、C 每日總覽。</div>
+      <div class="hint">Same format as the market POS: A item detail, B receipts, C daily overview.</div>
     </div>
     <div class="setsec">
-      <h3>單據（最新 ${Math.min(all.length, 30)} 張）</h3>
+      <h3>Receipts (latest ${Math.min(all.length, 30)})</h3>
       ${all.length ? all.slice(0, 30).map(sl => `<div class="salecard">
         <div class="hd"><span>#${(sl.id||'').slice(-4).toUpperCase()} · ${timeOf(sl.time)}</span><span>${money(sl.total)}</span></div>
-        <div class="li">${sl.lines.map(l => `${esc(l.name != null ? l.name : '?')}×${l.qty}`).join('、')} · 現金${sl.noChange ? ' · 唔使找續' : (sl.change > 0 ? ` · 找${money(sl.change)}` : '')}</div>
-      </div>`).join('') : '<div class="hint">呢段期間冇單。</div>'}
+        <div class="li">${sl.lines.map(l => `${esc(l.name != null ? l.name : '?')}×${l.qty}`).join(', ')} · Cash${sl.noChange ? ' · no change' : (sl.change > 0 ? ` · change ${money(sl.change)}` : '')}</div>
+      </div>`).join('') : '<div class="hint">No sales in this range.</div>'}
     </div>`;
 }
 
 /* ---------- CSV ---------- */
-const CSV_HD_A = ['日期','時間','貨品','類別','單價','數量','金額'];
-const CSV_HD_B = ['日期','單號','時間','件數','應收','客人俾','找續','唔使找續','貨品明細'];
-const CSV_HD_C = ['日期','單數','件數','營業額','平均單'];
+const CSV_HD_A = ['Date','Time','Item','Category','Unit price','Qty','Amount'];
+const CSV_HD_B = ['Date','Sale no','Time','Items','Gross','Round adj','Total','Paid','Change','No change','Items detail'];
+const CSV_HD_C = ['Date','Orders','Items','Revenue','Avg order'];
 const csvDate = ts => dkey(ts);
 function csvCell(v){
   const s = String(v == null ? '' : v);
@@ -1070,9 +1117,10 @@ function csvBuild(){
     });
     const tot = sl.total != null ? sl.total : sl.lines.reduce((a,l) => a + l.unitPrice * l.qty, 0);
     B.push(csvRow([d, (sl.id||'').slice(-4).toUpperCase(), timeOf(sl.time),
-      sl.lines.reduce((a,l) => a + l.qty, 0), csvNf(tot),
+      sl.lines.reduce((a,l) => a + l.qty, 0),
+      csvNf(sl.gross != null ? sl.gross : tot), csvNf(sl.roundAdj || 0), csvNf(tot),
       csvNf(sl.cashGiven != null ? sl.cashGiven : tot), csvNf(sl.change || 0),
-      sl.noChange ? '是' : '否',
+      sl.noChange ? 'Yes' : 'No',
       sl.lines.map(l => `${l.name != null ? l.name : '?'}×${l.qty}`).join('；')]));
   });
   days.forEach(k => {
@@ -1080,16 +1128,16 @@ function csvBuild(){
     if(s.orderCount) C.push(csvRow([k, s.orderCount, s.itemCount, csvNf(s.revenue), csvNf(s.avgOrder)]));
   });
   const parts = [];
-  if(A.length > 1) parts.push('# A · 貨品明細（一列一貨品）\n' + A.join('\r\n'));
-  if(B.length > 1) parts.push('# B · 單據（一單一行）\n' + B.join('\r\n'));
-  if(C.length > 1) parts.push('# C · 每日總覽\n' + C.join('\r\n'));
+  if(A.length > 1) parts.push('# A · Item detail (one row per item)\n' + A.join('\r\n'));
+  if(B.length > 1) parts.push('# B · Receipts (one row per sale)\n' + B.join('\r\n'));
+  if(C.length > 1) parts.push('# C · Daily overview\n' + C.join('\r\n'));
   return { text: parts.join('\r\n\r\n'), all };
 }
 function csvName(){
   const days = sumDays();
   const d0 = days[days.length - 1], d1 = days[0];
   const range = days.length > 1 ? `_${d0}_${d1}` : '';
-  return `咖啡角_${d1}${range}.csv`;
+  return `coffee-corner_${d1}${range}.csv`;
 }
 function csvDownload(){
   const { text } = csvBuild();
@@ -1100,13 +1148,13 @@ function csvDownload(){
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  toast('已下載 ' + csvName());
+  toast('Downloaded ' + csvName());
 }
 async function csvCopy(){
   const { text } = csvBuild();
   try{
     await navigator.clipboard.writeText(text);
-    toast('已複製');
+    toast('Copied');
   }catch(e){
     sheetStack = [{ kind: 'csvText', text }];
     render();
@@ -1117,9 +1165,9 @@ function sheetCsvText(){
   return `<div class="scrim" onclick="closeSheet()">
     <div class="sheet" onclick="event.stopPropagation()">
       <div class="grab"></div>
-      <h2>CSV（長按全選複製）</h2>
+      <h2>CSV (select all & copy)</h2>
       <div class="sheetbody"><textarea readonly style="width:100%;height:40vh;font-size:11px;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--surface)" onclick="this.select()">${esc(t)}</textarea></div>
-      <div class="rowbtns one"><button class="btn-main" onclick="closeSheet()">關閉</button></div>
+      <div class="rowbtns one"><button class="btn-main" onclick="closeSheet()">Close</button></div>
     </div>
   </div>`;
 }
@@ -1128,11 +1176,11 @@ async function shareReport(){
   const sets = days.map(k => ({ key: k, s: summaryFor(k) }));
   const rev = r2(sets.reduce((a, d) => a + d.s.revenue, 0));
   const cnt = sets.reduce((a, d) => a + d.s.orderCount, 0);
-  const txt = `${S.stallName} 報告\n${sumRangeN === 1 ? prettyDate(summaryDate) : '最近 ' + sumRangeN + ' 日'}\n營業額 ${money(rev)} · ${cnt} 單`;
+  const txt = `${S.stallName} report\n${sumRangeN === 1 ? prettyDate(summaryDate) : 'Last ' + sumRangeN + ' days'}\nRevenue ${money(rev)} · ${cnt} orders`;
   try{
-    if(navigator.share){ await navigator.share({ title: '咖啡角報告', text: txt }); return; }
+    if(navigator.share){ await navigator.share({ title: 'Coffee Corner report', text: txt }); return; }
     await navigator.clipboard.writeText(txt);
-    toast('已複製報告');
+    toast('Report copied');
   }catch(e){}
 }
 
@@ -1143,30 +1191,62 @@ function renderSet(){
   const v = $('#view');
   v.innerHTML = `
     <div class="setsec">
-      <h3>檔口名</h3>
-      <input value="${esc(S.stallName)}" oninput="S.stallName=this.value;save();renderTop()" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--surface)">
-    </div>
-    <div class="setsec">
-      <h3>低存量提示（剩少過呢個數著紅）</h3>
-      <input type="number" min="0" value="${S.lowStockN}" oninput="S.lowStockN=Math.max(0,Math.round(Number(this.value)||0));save()" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--surface)">
-    </div>
-    <div class="setsec">
-      <h3>資料備份</h3>
-      <div class="desc">全部資料（貨品、單據、入貨記錄）存喺呢個瀏覽器度。清 cache 會冇晒 — 定期匯出 JSON 备份。換機／換瀏覽器就匯入還原。</div>
-      <div class="bigbtnrow">
-        <button class="btn-main" onclick="exportData()">⬇ 匯出備份</button>
-        <label class="btn-ghost" style="flex:1;text-align:center;display:grid;place-items:center">⬆ 匯入還原<input type="file" accept=".json,application/json" style="display:none" onchange="importData(this)"></label>
+      <h3>Shop logo</h3>
+      <div class="desc">Shows next to the shop name on the register screen. Tap to pick a photo — it's auto-compressed.</div>
+      <div class="imgpick">
+        <div class="cur">${S.shopLogo ? `<img src="${S.shopLogo}" alt="">` : '☕'}</div>
+        <div class="ops">
+          <label class="btn-ghost" style="text-align:center">
+            📷 Pick logo
+            <input type="file" accept="image/*" style="display:none" onchange="pickLogo(this)">
+          </label>
+          ${S.shopLogo ? `<button class="btn-ghost" onclick="S.shopLogo=null;save();render()">Remove</button>` : ''}
+        </div>
       </div>
     </div>
     <div class="setsec">
-      <h3>清空資料</h3>
-      <div class="desc">開新一年／全新開始用。匯出咗備份先清得。</div>
-      <button class="btn-danger" onclick="wipeData()">清空全部（含單據）</button>
+      <h3>Shop name</h3>
+      <input value="${esc(S.stallName)}" oninput="S.stallName=this.value;save();renderTop()" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--surface)">
     </div>
     <div class="setsec">
-      <h3>離線用法</h3>
-      <div class="desc">呢個係 PWA：電話瀏覽器開住 → 加到主畫面，之後冇網都開到、full screen 用得。電腦版Chrome：網址列右邊安裝 icon。</div>
+      <h3>Default rounding (payment sheet)</h3>
+      <div class="desc">Cash rounding applied at checkout; can be changed per sale on the payment sheet. Round to $5: e.g. 1005 = 1000 (down) / 1010 (up).</div>
+      <div style="display:flex;gap:8px">
+        <select onchange="S.round.mode=this.value;save()" style="flex:1;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+          ${Object.keys(ROUND_MODES).map(m => `<option value="${m}" ${S.round.mode===m?'selected':''}>${ROUND_MODES[m]}</option>`).join('')}
+          <option value="none" ${S.round.mode==='none'?'selected':''}>No rounding</option>
+        </select>
+        <select onchange="S.round.unit=Number(this.value)||5;save()" style="flex:0 0 110px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+          ${ROUND_UNITS.map(u => `<option value="${u}" ${S.round.unit===u?'selected':''}>$${u}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <div class="setsec">
+      <h3>Low-stock warning (red at or below)</h3>
+      <input type="number" min="0" value="${S.lowStockN}" oninput="S.lowStockN=Math.max(0,Math.round(Number(this.value)||0));save()" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;background:var(--surface)">
+    </div>
+    <div class="setsec">
+      <h3>Backup</h3>
+      <div class="desc">All data (items, sales, stock logs) lives in this browser. Clearing the cache wipes it — export a JSON backup regularly. Moving device/browser? Import the backup.</div>
+      <div class="bigbtnrow">
+        <button class="btn-main" onclick="exportData()">⬇ Export backup</button>
+        <label class="btn-ghost" style="flex:1;text-align:center;display:grid;place-items:center">⬆ Import backup<input type="file" accept=".json,application/json" style="display:none" onchange="importData(this)"></label>
+      </div>
+    </div>
+    <div class="setsec">
+      <h3>Reset all data</h3>
+      <div class="desc">Fresh start. Export a backup first.</div>
+      <button class="btn-danger" onclick="wipeData()">Clear everything (incl. sales)</button>
+    </div>
+    <div class="setsec">
+      <h3>Offline use</h3>
+      <div class="desc">This is a PWA: open in your phone browser → Add to Home Screen; works offline, full-screen, afterwards. Desktop Chrome: install icon in the address bar.</div>
     </div>`;
+}
+function pickLogo(inp){
+  const f = inp.files && inp.files[0];
+  if(!f) return;
+  compressImage(f, 240, 0.8).then(d => { S.shopLogo = d; save(); render(); toast('Logo saved'); });
 }
 function exportData(){
   const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
@@ -1184,25 +1264,25 @@ function importData(inp){
   rd.onload = () => {
     try{
       const o = JSON.parse(rd.result);
-      if(!Array.isArray(o.products)) throw new Error('冇 products');
+      if(!Array.isArray(o.products)) throw new Error('no products');
       localStorage.setItem(KEY, JSON.stringify(o));
       load();
       render();
-      toast('已還原：' + S.products.length + ' 件貨品、' + S.sales.length + ' 張單');
+      toast('Restored: ' + S.products.length + ' items, ' + S.sales.length + ' sales');
     }catch(e){
-      toast('匯入失敗：' + e.message);
+      toast('Import failed: ' + e.message);
     }
   };
   rd.readAsText(f);
 }
 function wipeData(){
-  if(!confirm('清空全部資料（貨品、單據、入貨記錄）？')) return;
-  if(!confirm('真係清空？（備份咗未？）')) return;
+  if(!confirm('Clear all data (items, sales, stock logs)?')) return;
+  if(!confirm('Really clear? (Backup exported?)')) return;
   localStorage.removeItem(KEY);
   load();
   cart = new Map();
   render();
-  toast('已清空');
+  toast('Cleared');
 }
 
 /* =========================================================
@@ -1219,7 +1299,7 @@ function renderSheets(){
     else if(sh.kind === 'stockIn') el.innerHTML = sheetStockIn();
     else if(sh.kind === 'csvText') el.innerHTML = sheetCsvText();
     else el.innerHTML = '';
-  }catch(e){ console.error('sheet 出錯', e); }
+  }catch(e){ console.error('sheet error', e); }
 }
 
 /* ---------- 起步 ---------- */
