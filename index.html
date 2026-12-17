@@ -790,8 +790,9 @@ function renderProd(){
     v.innerHTML = `<div class="center-empty">
       <div class="big">📦</div>
       <div class="h">${noItems ? 'No items yet' : 'No low-stock items'}</div>
-      <div>${noItems ? 'Add your first product with name, price, stock, photo' : (lowFilter ? 'Nothing below the threshold — try adding more items or raising the limit in Settings' : '')}</div>
-      <button class="btn-main" style="margin-top:12px" onclick="${noItems ? "openProdEdit(null)" : "lowFilter=false;render()"}">${noItems ? '＋ New item' : 'Show all items'}</button>
+      <div>${noItems ? 'Add your first product with name, price, stock, photo' : 'Nothing below the threshold right now'}</div>
+      ${lowFilter ? `<button class="btn-ghost" style="margin-top:12px" onclick="lowFilter=false;render()">Show all items</button>` : ''}
+      ${noItems ? `<button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ New item</button>` : ''}
     </div>`;
     return;
   }
