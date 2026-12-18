@@ -49,6 +49,9 @@
 
 ### 📦 Items（貨品管理）
 
+> **v14 model（2026-12-18）：數量只經 Stock 改。** Items 只係貨品定義（名、價、類別、相）+ ⓘ cost；**冇 Quantity欄、冇 Reset counter**。新貨品有 `Opening stock` 欄（儲存時寫一條 opening log）。之後改數量一律要 Stock → Add stock。所有變動（new/edit/stockin/archive/delete）寫 `events[]`，Stock 頁底部「All changes」睇得晒。
+
+
 - 列：縮圖／☕、名、類別、`N left`（低存量紅）、價錢；已收起嘅淡色
 - `⚠️ Low stock` 篩選掣 — 撳咗淨睇低存量；空嗰陣有 `Show all items` 掣返去晒
 - `＋`（頂 bar）：新貨品 sheet

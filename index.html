@@ -334,7 +334,7 @@ const roundLabel = m => ROUND_MODES[m] || m;
 /* ---------- 資料 ---------- */
 const ROUND_UNITS = [1, 5, 10];
 const BLANK = () => ({ products: [], sales: [], stockLogs: [], stallName: 'Coffee Corner', shopLogo: null, lowStockN: 3,
-  round: { mode: 'nearest', unit: 5 }, saleSeq: {} });
+  round: { mode: 'nearest', unit: 5 }, saleSeq: {}, events: [] });
 let S = BLANK();
 
 function load(){
@@ -358,6 +358,7 @@ function load(){
           };
         })(),
         saleSeq: (o.saleSeq && typeof o.saleSeq === 'object') ? o.saleSeq : {},
+        events: Array.isArray(o.events) ? o.events : [],
         lowStockN: Number.isFinite(Number(o.lowStockN)) ? Math.max(0, Math.round(Number(o.lowStockN))) : 3
       };
     }
@@ -882,14 +883,11 @@ function sheetProdEdit(){
                 <option value="__new" ${p && p.cat && !cats.includes(p.cat) ? 'selected' : ''}>＋ New category…</option>
               </select>`}
         </div>
-        <div class="frow2">
-          <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="0"></div>
-          <div class="frow" style="display:flex;align-items:flex-end;gap:8px">
-            ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 Reset count</button>` : ''}
-            ${p ? `<button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 Unarchive' : '📦 Archive'}</button>` : ''}
-          </div>
-        </div>
-        <div class="hint">Quantity = how many you have right now (required). Editing it starts a fresh count from now (past sales unchanged). "Reset count" zeroes the sold-since counter without changing the number.</div>
+        ${!p ? `<div class="frow"><label>Opening stock</label><input id="pf-stock" type="number" inputmode="numeric" value="" placeholder="0"></div>` : ''}
+        ${p ? `<div class="frow" style="display:flex;align-items:flex-end;gap:8px">
+            <button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 Unarchive' : '📦 Archive'}</button>
+          </div>` : ''}
+        <div class="hint">${p ? 'Stock only changes via Stock → Add stock (each batch is logged).' : 'Opening stock = how many you have now. It is recorded as an opening log.'}</div>
         ${p ? `<div class="frow" style="margin-top:14px"><button class="btn-danger" onclick="delProduct('${p.id}')">🗑 Delete item</button></div>` : ''}
       </div>
       <div class="rowbtns one">
@@ -913,49 +911,56 @@ function readProdForm(){
   const cost = costRaw === '' ? null : Number(costRaw);
   let cat = ($('#pf-cat').value || '').trim();
   if(cat === '__new') cat = '';
-  const stockRaw = ($('#pf-stock').value || '').trim();
+  const stEl = $('#pf-stock');                       // only present on the NEW item sheet
+  const stockRaw = stEl ? (stEl.value || '').trim() : '';
   const stock = stockRaw === '' ? null : Math.max(0, Math.round(Number(stockRaw)));
   return { name, price, cost: Number.isFinite(cost) ? cost : null, cat, stock };
+}
+function addEvent(type, text, extra){
+  if(!Array.isArray(S.events)) S.events = [];
+  S.events.push(Object.assign({ id: uuid(), time: Date.now(), type, text }, extra || {}));
 }
 function saveProduct(){
   const f = readProdForm();
   if(!f.name){ toast('Name required'); return; }
   if(!Number.isFinite(f.price) || f.price < 0){ toast('Sale price required'); return; }
   if(f.cost == null || !Number.isFinite(f.cost) || f.cost < 0){ toast('Cost required'); return; }
-  if(f.stock == null || !Number.isFinite(f.stock) || f.stock < 0){ toast('Quantity required'); return; }
   if(editingId){
     const p = getProduct(editingId);
     if(p){
-      const stockChanged = (p.stock === null) !== (f.stock === null) || (p.stock != null && f.stock != null && p.stock !== f.stock);
+      const changes = [];
+      if(p.name !== f.name) changes.push('name ' + p.name + '→' + f.name);
+      if(p.price !== r2(f.price)) changes.push('price ' + money(p.price) + '→' + money(f.price));
+      if((p.cost != null ? p.cost : null) !== f.cost) changes.push('cost ' + (p.cost != null ? money(p.cost) : '—') + '→' + (f.cost != null ? money(f.cost) : '—'));
+      if((p.cat || '') !== f.cat) changes.push('category ' + (p.cat || '—') + '→' + (f.cat || '—'));
       p.name = f.name; p.price = r2(f.price); p.cost = f.cost; p.cat = f.cat;
       p.image = editImage;
-      p.stock = f.stock;
-      if(stockChanged) p.stockResetAt = Date.now();   // 數量改咗 → 由而家起重新計
+      if(changes.length) addEvent('edit', p.name + ': ' + changes.join(', '), { productId: p.id });
     }
   } else {
+    const openStock = f.stock;
+    if(openStock == null || !Number.isFinite(openStock) || openStock < 0){ toast('Opening stock required'); return; }
+    const id = uuid(); const now = Date.now();
     S.products.push({
-      id: uuid(), name: f.name, price: r2(f.price), cost: f.cost, cat: f.cat,
-      stock: f.stock, stockResetAt: Date.now(),
+      id, name: f.name, price: r2(f.price), cost: f.cost, cat: f.cat,
+      stock: Math.round(openStock), stockResetAt: now,
       image: editImage, archived: false, sortOrder: S.products.length
     });
+    if(Math.round(openStock) > 0){
+      S.stockLogs.push({ id: uuid(), productId: id, name: f.name, qty: Math.round(openStock), cost: f.cost, time: now, kind: 'opening' });
+    }
+    addEvent('new', 'New item: ' + f.name + (Math.round(openStock) > 0 ? ' (opening ' + Math.round(openStock) + ')' : ''), { productId: id });
   }
   save();
   editingId = null; editImage = null;
   closeSheet();
   toast('Saved');
 }
-function resetStock(){
-  const p = editingId ? getProduct(editingId) : null;
-  if(!p) return;
-  p.stockResetAt = Date.now();
-  save();
-  toast('Count reset — counting from now on');
-  closeSheet(); render();
-}
 function toggleArch(){
   const p = editingId ? getProduct(editingId) : null;
   if(!p) return;
   p.archived = !p.archived;
+  addEvent('archive', (p.archived ? 'Archived: ' : 'Restored: ') + p.name, { productId: p.id });
   save();
   closeSheet();
   toast(p.archived ? 'Archived' : 'Restored');
@@ -966,6 +971,7 @@ function delProduct(id){
   if(!confirm('Delete \"' + p.name + '\"? Past sales are kept.')) return;
   S.products = S.products.filter(x => x.id !== id);
   cart.delete(id);
+  addEvent('delete', 'Deleted: ' + p.name, { productId: id });
   save();
   editingId = null; editImage = null;
   closeSheet();
@@ -1086,12 +1092,23 @@ function renderStock(){
       <div class="desc">Each batch's cost, oldest first. The item's current cost is the latest one.</div>
       ${[...byItem.entries()].map(([pid, ls]) => {
         const nm = ls[0].name || (getProduct(pid) || {}).name || '?';
-        const cur = ls[ls.length-1].cost;
+        const pr = getProduct(pid);
+        let cur = null;
+        for(let i = ls.length - 1; i >= 0; i--){ if(ls[i].cost != null){ cur = ls[i].cost; break; } }
+        if(cur == null && pr && pr.cost != null) cur = pr.cost;
         return `<div class="salecard">
           <div class="hd"><span>${esc(nm)}</span><span>now ${cur != null ? money(cur) : '—'}</span></div>
           <div class="li">${ls.map(l => `${prettyDate(dkey(l.time)).replace(/ \(.*\)/, '')} ${timeOf(l.time)} · +${l.qty}${l.cost != null ? ' @ ' + money(l.cost) : ''}`).join('<br>')}</div>
         </div>`;
       }).join('')}
+    </div>` : ''}
+    ${(S.events && S.events.length) ? `<div class="setsec" style="margin-top:16px">
+      <h3>All changes (audit log)</h3>
+      <div class="desc">Every change: new items, edits, stock-in, archive, delete — newest first.</div>
+      ${S.events.slice().reverse().slice(0, 100).map(e => `<div class="salecard">
+        <div class="hd"><span>${esc(e.type)}</span><span>${prettyDate(dkey(e.time))} ${timeOf(e.time)}</span></div>
+        <div class="li">${esc(e.text)}</div>
+      </div>`).join('')}
     </div>` : ''}`;
 }
 
@@ -1144,7 +1161,8 @@ function commitStockIn(){
     if(!p) continue;
     const typed = (r.cost !== '' && r.cost != null && Number.isFinite(Number(r.cost))) ? Number(r.cost) : null;
     const cost = typed != null ? r2(typed) : (p.cost != null ? p.cost : null);   // blank → reuse last cost
-    S.stockLogs.push({ id: uuid(), productId: p.id, name: p.name, qty, cost, time: now });
+    S.stockLogs.push({ id: uuid(), productId: p.id, name: p.name, qty, cost, time: now, kind: 'stockin' });
+    addEvent('stockin', p.name + ' +' + qty + (cost != null ? ' @ ' + money(cost) : ''), { productId: p.id });
     // 加落目前數量：stock 由 stockResetAt 起算 — 直接 stock += qty 同 resetAt 重設計
     if(p.stock != null){ p.stock = p.stock + qty; p.stockResetAt = now; }
     // unlimited items stay unlimited — the log is still recorded
