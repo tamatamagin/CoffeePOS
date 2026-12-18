@@ -433,6 +433,7 @@ let sellCat = 'All';
 let summaryDate = todayKey();
 let sumRangeN = 1;
 let editingId = null;          // null = new item
+let catCustom = false;         // New item: typing a fresh category
 let editImage = null;          // dataURL
 let lowFilter = false;         // Items page: low stock only
 let sheetStack = [];
@@ -688,8 +689,8 @@ function sheetPay(){
         </div>
         <div class="gotrow">
           <div style="font-weight:700;color:var(--muted)">Customer gave</div>
-          <input type="number" inputmode="decimal" step="0.5" placeholder="${total}" value="${sh.got}"
-            oninput="setGot(this.value)">
+          <input id="gotinp" type="number" inputmode="decimal" step="0.5" placeholder="${total}" value="${sh.got}"
+            oninput="gotInput(this.value)">
         </div>
         <div class="quickcash">
           ${quick.map(q => `<button onclick="setGot(${q})">${q === total ? 'exact' : money(q)}</button>`).join('')}
@@ -721,6 +722,26 @@ function setGot(v){
   const sh = sheetStack[sheetStack.length - 1];
   if(sh) sh.got = v;
   render();
+}
+function payTotal(){
+  const lines = [...cart.entries()].map(([id, q]) => {
+    const p = getProduct(id);
+    return p ? { p, q } : null;
+  }).filter(Boolean);
+  const gross = r2(lines.reduce((a, l) => a + l.p.price * l.q, 0));
+  return roundFor(gross, S.round.mode, S.round.unit);
+}
+function gotInput(v){
+  const sh = sheetStack[sheetStack.length - 1];
+  if(sh) sh.got = v;
+  const total = payTotal();
+  const got = v === '' ? total : Math.max(0, Number(v) || 0);
+  const change = r2(got - total);
+  const el = document.querySelector('.changerow .v');
+  if(el){
+    el.textContent = change < 0 ? 'Short ' + money(-change) : money(change);
+    el.classList.toggle('neg', change < 0);
+  }
 }
 function setRoundMode(v){
   S.round.mode = v; save(); render();
@@ -822,6 +843,7 @@ function renderProd(){
 
 function openProdEdit(id){
   editingId = id;
+  catCustom = false;
   const p = id ? getProduct(id) : null;
   editImage = p ? p.image : null;
   sheetStack = [{ kind: 'prodEdit' }];
@@ -850,9 +872,14 @@ function sheetProdEdit(){
           <div class="frow"><label>Sale price $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
           <div class="frow"><label>Cost $ (optional)</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="optional"></div>
         </div>
-        <div class="frow"><label>Category (pick or type)</label>
-          <input id="pf-cat" list="catlist" value="${p ? esc(p.cat||'') : ''}" placeholder="Coffees / Snacks / Other">
-          <datalist id="catlist">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+        <div class="frow"><label>Category</label>
+          ${catCustom
+            ? `<input id="pf-cat" value="${p ? esc(p.cat||'') : ''}" placeholder="Type new category" autocomplete="off">`
+            : `<select id="pf-cat" onchange="catSelChange(this.value)">
+                <option value="" ${!p || !p.cat ? 'selected' : ''}>— none —</option>
+                ${cats.map(c => `<option value="${esc(c)}" ${p && p.cat===c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+                <option value="__new" ${p && p.cat && !cats.includes(p.cat) ? 'selected' : ''}>＋ New category…</option>
+              </select>`}
         </div>
         <div class="frow2">
           <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="unlimited"></div>
@@ -875,12 +902,16 @@ function pickProdImg(inp){
   if(!f) return;
   compressImage(f).then(d => { editImage = d; render(); });
 }
+function catSelChange(v){
+  if(v === '__new'){ catCustom = true; render(); }
+}
 function readProdForm(){
   const name = ($('#pf-name').value || '').trim();
   const price = Number($('#pf-price').value);
   const costRaw = ($('#pf-cost').value || '').trim();
   const cost = costRaw === '' ? null : Number(costRaw);
-  const cat = ($('#pf-cat').value || '').trim();
+  let cat = ($('#pf-cat').value || '').trim();
+  if(cat === '__new') cat = '';
   const stockRaw = ($('#pf-stock').value || '').trim();
   const stock = stockRaw === '' ? null : Math.max(0, Math.round(Number(stockRaw)));
   return { name, price, cost: Number.isFinite(cost) ? cost : null, cat, stock };
