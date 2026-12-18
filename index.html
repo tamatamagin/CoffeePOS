@@ -871,7 +871,7 @@ function sheetProdEdit(){
         <div class="frow"><label>Name</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="e.g. 3-in-1 coffee, cookie"></div>
         <div class="frow2">
           <div class="frow"><label>Sale price $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
-          <div class="frow"><label>Cost $ (optional)</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="optional"></div>
+          <div class="frow"><label>Cost $</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="0"></div>
         </div>
         <div class="frow"><label>Category</label>
           ${catCustom
@@ -883,13 +883,13 @@ function sheetProdEdit(){
               </select>`}
         </div>
         <div class="frow2">
-          <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="unlimited"></div>
+          <div class="frow"><label>Quantity</label><input id="pf-stock" type="number" inputmode="numeric" value="${p && p.stock != null ? p.stock : ''}" placeholder="0"></div>
           <div class="frow" style="display:flex;align-items:flex-end;gap:8px">
             ${p && p.stock != null ? `<button class="btn-ghost" style="flex:1" onclick="resetStock()">🔄 Reset count</button>` : ''}
             ${p ? `<button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 Unarchive' : '📦 Archive'}</button>` : ''}
           </div>
         </div>
-        <div class="hint">Quantity = how many you have right now. Editing it starts a fresh count from now (past sales unchanged). "Reset count" zeroes the sold-since counter without changing the number.</div>
+        <div class="hint">Quantity = how many you have right now (required). Editing it starts a fresh count from now (past sales unchanged). "Reset count" zeroes the sold-since counter without changing the number.</div>
         ${p ? `<div class="frow" style="margin-top:14px"><button class="btn-danger" onclick="delProduct('${p.id}')">🗑 Delete item</button></div>` : ''}
       </div>
       <div class="rowbtns one">
@@ -921,6 +921,8 @@ function saveProduct(){
   const f = readProdForm();
   if(!f.name){ toast('Name required'); return; }
   if(!Number.isFinite(f.price) || f.price < 0){ toast('Sale price required'); return; }
+  if(f.cost == null || !Number.isFinite(f.cost) || f.cost < 0){ toast('Cost required'); return; }
+  if(f.stock == null || !Number.isFinite(f.stock) || f.stock < 0){ toast('Quantity required'); return; }
   if(editingId){
     const p = getProduct(editingId);
     if(p){
@@ -977,6 +979,13 @@ function renderStock(){
   const v = $('#view');
   const ps = activeProducts();
   const logs = S.stockLogs.slice().sort((a,b) => b.time - a.time);
+  // 每件貨嘅成本歷史（由舊到新）
+  const byItem = new Map();
+  logs.slice().reverse().forEach(l => {
+    const k = l.productId;
+    if(!byItem.has(k)) byItem.set(k, []);
+    byItem.get(k).push(l);
+  });
   const totalCost = logs.reduce((a, l) => {
     const p = getProduct(l.productId);
     return a + (l.cost != null ? l.cost : (p ? p.cost : 0) || 0) * l.qty;
@@ -996,7 +1005,19 @@ function renderStock(){
         <div class="hd"><span>🚚 ${esc(l.name || (p ? p.name : '?'))} +${l.qty}</span><span>${prettyDate(dkey(l.time))} ${timeOf(l.time)}</span></div>
         <div class="li">${l.note ? esc(l.note) : ''}${costPart}${!l.note && l.cost == null ? '' : ''}</div>
       </div>`;
-    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">No stock logs yet</div><div>Log each batch to keep restock records</div></div>`}`;
+    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">No stock logs yet</div><div>Log each batch to keep restock records</div></div>`}
+    ${byItem.size ? `<div class="setsec" style="margin-top:16px">
+      <h3>Cost history by item</h3>
+      <div class="desc">Each batch's cost, oldest first. The item's current cost is the latest one.</div>
+      ${[...byItem.entries()].map(([pid, ls]) => {
+        const nm = ls[0].name || (getProduct(pid) || {}).name || '?';
+        const cur = ls[ls.length-1].cost;
+        return `<div class="salecard">
+          <div class="hd"><span>${esc(nm)}</span><span>now ${cur != null ? money(cur) : '—'}</span></div>
+          <div class="li">${ls.map(l => `${prettyDate(dkey(l.time)).replace(/ \(.*\)/, '')} ${timeOf(l.time)} · +${l.qty}${l.cost != null ? ' @ ' + money(l.cost) : ''}`).join('<br>')}</div>
+        </div>`;
+      }).join('')}
+    </div>` : ''}`;
 }
 
 function openStockIn(){
@@ -1012,7 +1033,7 @@ function sheetStockIn(){
       <div class="grab"></div>
       <h2>＋ Add stock</h2>
       <div class="sheetbody">
-        <div class="qtyline">Enter how many units arrived this batch (0 = not logged). Stock is added automatically.</div>
+        <div class="qtyline">Enter how many units arrived this batch (0 = not logged). Leave cost blank to reuse the last cost. Stock is added automatically.</div>
         ${ps.map(p => {
           const r = sh.rows.get(p.id) || {};
           const left = remaining(p);
@@ -1020,7 +1041,7 @@ function sheetStockIn(){
             <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">${left == null ? '—' : left + ' left'}${p.cost != null ? '  · cost ' + money(p.cost) : ''}</div></div>
             <input type="number" inputmode="numeric" placeholder="qty" value="${r.qty != null ? r.qty : ''}"
               oninput="stockRow('${p.id}','qty',this.value)">
-            <input type="number" inputmode="decimal" placeholder="cost/unit" style="width:88px"
+            <input type="number" inputmode="decimal" placeholder="${p.cost != null ? p.cost : 'cost/unit'}" style="width:88px"
               value="${r.cost != null ? r.cost : ''}"
               oninput="stockRow('${p.id}','cost',this.value)">
           </div>`;
@@ -1046,12 +1067,13 @@ function commitStockIn(){
     if(qty <= 0) continue;
     const p = getProduct(id);
     if(!p) continue;
-    const cost = (r.cost !== '' && r.cost != null && Number.isFinite(Number(r.cost))) ? Number(r.cost) : null;
+    const typed = (r.cost !== '' && r.cost != null && Number.isFinite(Number(r.cost))) ? Number(r.cost) : null;
+    const cost = typed != null ? r2(typed) : (p.cost != null ? p.cost : null);   // blank → reuse last cost
     S.stockLogs.push({ id: uuid(), productId: p.id, name: p.name, qty, cost, time: now });
     // 加落目前數量：stock 由 stockResetAt 起算 — 直接 stock += qty 同 resetAt 重設計
     if(p.stock != null){ p.stock = p.stock + qty; p.stockResetAt = now; }
     // unlimited items stay unlimited — the log is still recorded
-    if(cost != null) p.cost = r2(cost);
+    if(cost != null) p.cost = cost;
     n++;
   }
   if(!n){ toast('No quantities entered'); return; }
