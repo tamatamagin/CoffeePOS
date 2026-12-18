@@ -352,7 +352,8 @@ function load(){
         round: (() => {
           const rd = (o.round && typeof o.round === 'object') ? o.round : {};
           return {
-            mode: ['nearest','down','up'].includes(rd.mode) ? rd.mode : 'nearest',
+            // 'none' = no rounding — must survive reload too
+            mode: ['nearest','down','up','none'].includes(rd.mode) ? rd.mode : 'nearest',
             unit: ROUND_UNITS.includes(Number(rd.unit)) ? Number(rd.unit) : 5
           };
         })(),
@@ -918,8 +919,8 @@ function readProdForm(){
 }
 function saveProduct(){
   const f = readProdForm();
-  if(!f.name){ toast('要填名稱'); return; }
-  if(!Number.isFinite(f.price) || f.price < 0){ toast('要填賣價'); return; }
+  if(!f.name){ toast('Name required'); return; }
+  if(!Number.isFinite(f.price) || f.price < 0){ toast('Sale price required'); return; }
   if(editingId){
     const p = getProduct(editingId);
     if(p){
@@ -946,7 +947,7 @@ function resetStock(){
   if(!p) return;
   p.stockResetAt = Date.now();
   save();
-  toast('已重設：由而家起賣晒先計');
+  toast('Count reset — counting from now on');
   closeSheet(); render();
 }
 function toggleArch(){
@@ -955,7 +956,7 @@ function toggleArch(){
   p.archived = !p.archived;
   save();
   closeSheet();
-  toast(p.archived ? '已收起' : '已放回');
+  toast(p.archived ? 'Archived' : 'Restored');
 }
 function delProduct(id){
   const p = getProduct(id);
@@ -1006,7 +1007,6 @@ function sheetStockIn(){
   const sh = sheetStack[sheetStack.length - 1];
   const ps = activeProducts();
   if(!ps.length){ closeSheet(); toast('No active items — add some in Items first'); return ''; }
-  const setRow = (id, k, v) => { const r = sh.rows.get(id) || {}; r[k] = v; sh.rows.set(id, r); };
   return `<div class="scrim" onclick="closeSheet()">
     <div class="sheet" onclick="event.stopPropagation()">
       <div class="grab"></div>
@@ -1016,8 +1016,6 @@ function sheetStockIn(){
         ${ps.map(p => {
           const r = sh.rows.get(p.id) || {};
           const left = remaining(p);
-          const hasCost = (r.cost !== '' && r.cost != null) ? r.cost : p.cost;
-          const qty = Number(r.qty) || 0;
           return `<div class="lrow">
             <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">${left == null ? '—' : left + ' left'}${p.cost != null ? '  · cost ' + money(p.cost) : ''}</div></div>
             <input type="number" inputmode="numeric" placeholder="qty" value="${r.qty != null ? r.qty : ''}"
@@ -1051,8 +1049,8 @@ function commitStockIn(){
     const cost = (r.cost !== '' && r.cost != null && Number.isFinite(Number(r.cost))) ? Number(r.cost) : null;
     S.stockLogs.push({ id: uuid(), productId: p.id, name: p.name, qty, cost, time: now });
     // 加落目前數量：stock 由 stockResetAt 起算 — 直接 stock += qty 同 resetAt 重設計
-    p.stock = (p.stock == null ? 0 : p.stock) + qty;
-    p.stockResetAt = now;
+    if(p.stock != null){ p.stock = p.stock + qty; p.stockResetAt = now; }
+    // unlimited items stay unlimited — the log is still recorded
     if(cost != null) p.cost = r2(cost);
     n++;
   }
@@ -1334,6 +1332,11 @@ function wipeData(){
   localStorage.removeItem(KEY);
   load();
   cart = new Map();
+  lowFilter = false;
+  sellCat = 'All';
+  summaryDate = todayKey();
+  sumRangeN = 1;
+  sheetStack = [];
   render();
   toast('Cleared');
 }
