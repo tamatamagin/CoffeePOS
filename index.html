@@ -1163,8 +1163,12 @@ function commitStockIn(){
     const cost = typed != null ? r2(typed) : (p.cost != null ? p.cost : null);   // blank → reuse last cost
     S.stockLogs.push({ id: uuid(), productId: p.id, name: p.name, qty, cost, time: now, kind: 'stockin' });
     addEvent('stockin', p.name + ' +' + qty + (cost != null ? ' @ ' + money(cost) : ''), { productId: p.id });
-    // 加落目前數量：stock 由 stockResetAt 起算 — 直接 stock += qty 同 resetAt 重設計
-    if(p.stock != null){ p.stock = p.stock + qty; p.stockResetAt = now; }
+    // Stock-in adds to the CURRENT on-hand (stock − sold since resetAt), then starts a fresh count.
+    if(p.stock != null){
+      const curLeft = remaining(p);                     // 例如 80 − 4 賣咗 = 76
+      p.stock = curLeft + qty;                          // 76 + 10 = 86
+      p.stockResetAt = now;
+    }
     // unlimited items stay unlimited — the log is still recorded
     if(cost != null) p.cost = cost;
     n++;
