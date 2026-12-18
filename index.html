@@ -975,10 +975,66 @@ function delProduct(id){
 /* =========================================================
    入貨記錄
    ========================================================= */
+let stockDateFrom = '';      // '' = no lower bound
+let stockDateTo = '';        // '' = no upper bound
+function stockFilteredLogs(){
+  const all = S.stockLogs.slice().sort((a,b) => b.time - a.time);
+  return all.filter(l => {
+    const k = dkey(l.time);
+    if(stockDateFrom && k < stockDateFrom) return false;
+    if(stockDateTo && k > stockDateTo) return false;
+    return true;
+  });
+}
+function setStockFrom(k){ stockDateFrom = k || ''; render(); }
+function setStockTo(k){ stockDateTo = k || ''; render(); }
+function setStockLast(n){
+  const end = new Date(); const start = new Date(); start.setDate(start.getDate() - (n - 1));
+  stockDateTo = dkey(end.getTime()); stockDateFrom = dkey(start.getTime()); render();
+}
+function stockCsvText(){
+  const logs = stockFilteredLogs().slice().reverse();   // old → new
+  const hd = ['Date','Time','Item','Qty','Cost/unit','Batch cost','Running unit cost'];
+  const rows = [csvRow(hd)];
+  const lastCost = new Map();
+  logs.forEach(l => {
+    const d = dkey(l.time);
+    const p = getProduct(l.productId);
+    const c = (l.cost != null) ? l.cost : (lastCost.get(l.productId) != null ? lastCost.get(l.productId) : (p && p.cost != null ? p.cost : null));
+    if(l.cost != null) lastCost.set(l.productId, l.cost);
+    // running = latest cost known up to this row
+    const run = lastCost.get(l.productId);
+    rows.push(csvRow([d, timeOf(l.time), l.name || (p ? p.name : '?'), l.qty,
+      csvNf(c), c != null ? csvNf(c * l.qty) : '', run != null ? csvNf(run) : '']));
+  });
+  return rows.join('\r\n');
+}
+function stockCsvName(){
+  const parts = ['stock'];
+  if(stockDateFrom) parts.push(stockDateFrom);
+  if(stockDateTo) parts.push(stockDateTo);
+  else if(stockDateFrom) parts.push(todayKey());
+  return parts.join('_') + '.csv';
+}
+function stockCsvDownload(){
+  const blob = new Blob(['\ufeff' + stockCsvText()], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = stockCsvName();
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast('Downloaded ' + stockCsvName());
+}
+async function stockCsvCopy(){
+  try{ await navigator.clipboard.writeText(stockCsvText()); toast('Copied'); }
+  catch(e){ sheetStack = [{ kind: 'csvText', text: stockCsvText() }]; render(); }
+}
+function clearStockRange(){ stockDateFrom = ''; stockDateTo = ''; render(); }
 function renderStock(){
   const v = $('#view');
   const ps = activeProducts();
-  const logs = S.stockLogs.slice().sort((a,b) => b.time - a.time);
+  const logs = stockFilteredLogs();
+  const allLogs = S.stockLogs.slice().sort((a,b) => b.time - a.time);
   // 每件貨嘅成本歷史（由舊到新）
   const byItem = new Map();
   logs.slice().reverse().forEach(l => {
@@ -990,12 +1046,31 @@ function renderStock(){
     const p = getProduct(l.productId);
     return a + (l.cost != null ? l.cost : (p ? p.cost : 0) || 0) * l.qty;
   }, 0);
+  const rangeTxt = (stockDateFrom || stockDateTo)
+    ? `${stockDateFrom || '…'} to ${stockDateTo || '…'}` : 'all dates';
   v.innerHTML = `
     <div class="setsec">
       <div class="bigbtnrow">
         <button class="btn-main" onclick="openStockIn()">＋ Add stock</button>
       </div>
       <div class="hint" style="margin-top:8px">Tap &ldquo;Add stock&rdquo;, enter quantities; costs are computed automatically when set.</div>
+    </div>
+    <div class="setsec">
+      <h3>Stock CSV report</h3>
+      <div class="desc">Pick a date range (from / to) — leave blank for all.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>From</label><input type="date" value="${stockDateFrom}" max="${todayKey()}" onchange="setStockFrom(this.value)"></div>
+        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>To</label><input type="date" value="${stockDateTo}" max="${todayKey()}" onchange="setStockTo(this.value)"></div>
+      </div>
+      <div class="rangewrap" style="margin-top:10px">
+        <button onclick="clearStockRange()">All dates</button>
+        ${[7,14,30].map(n => `<button onclick="setStockLast(${n})">Last ${n} days</button>`).join('')}
+      </div>
+      <div class="bigbtnrow">
+        <button class="btn-main" onclick="stockCsvDownload()">⬇ Download CSV</button>
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="stockCsvCopy()">Copy</button>
+      </div>
+      <div class="hint" style="margin-top:8px">Range: ${esc(rangeTxt)} · ${logs.length} record(s). Columns: Date, Time, Item, Qty, Cost/unit, Batch cost, Running unit cost.</div>
     </div>
     <h3 style="margin:4px 2px 10px">Logs ${logs.length ? `· cumulative cost ≈ <b>${money(totalCost)}</b>` : ''}</h3>
     ${logs.length ? logs.map(l => {
