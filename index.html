@@ -436,6 +436,7 @@ let summaryDate = todayKey();
 let sumRangeN = 1;
 let editingId = null;          // null = new item
 let catCustom = false;         // New item: typing a fresh category
+let prodDraft = null;          // {name, price, cost, stock} kept across the cat-mode re-render
 let editImage = null;          // dataURL
 let lowFilter = false;         // Items page: low stock only
 let sheetStack = [];
@@ -864,6 +865,7 @@ function renderProd(){
 function openProdEdit(id){
   editingId = id;
   catCustom = false;
+  prodDraft = null;
   const p = id ? getProduct(id) : null;
   editImage = p ? p.image : null;
   sheetStack = [{ kind: 'prodEdit' }];
@@ -887,10 +889,10 @@ function sheetProdEdit(){
             ${editImage ? `<button class="btn-ghost" onclick="editImage=null;sheetStack=[{kind:'prodEdit'}];render()">Remove photo</button>` : ''}
           </div>
         </div>
-        <div class="frow"><label>Name</label><input id="pf-name" value="${p ? esc(p.name) : ''}" placeholder="e.g. 3-in-1 coffee, cookie"></div>
+        <div class="frow"><label>Name</label><input id="pf-name" value="${prodDraft ? esc(prodDraft.name) : (p ? esc(p.name) : '')}" placeholder="e.g. 3-in-1 coffee, cookie"></div>
         <div class="frow2">
-          <div class="frow"><label>Sale price $</label><input id="pf-price" type="number" inputmode="decimal" value="${p ? p.price : ''}" placeholder="0"></div>
-          <div class="frow"><label>Cost $</label><input id="pf-cost" type="number" inputmode="decimal" value="${p && p.cost != null ? p.cost : ''}" placeholder="0"></div>
+          <div class="frow"><label>Sale price $</label><input id="pf-price" type="number" inputmode="decimal" value="${prodDraft ? esc(prodDraft.price) : (p ? p.price : '')}" placeholder="0"></div>
+          <div class="frow"><label>Cost $</label><input id="pf-cost" type="number" inputmode="decimal" value="${prodDraft ? esc(prodDraft.cost) : (p && p.cost != null ? p.cost : '')}" placeholder="0"></div>
         </div>
         <div class="frow"><label>Category</label>
           ${catCustom
@@ -901,7 +903,7 @@ function sheetProdEdit(){
                 <option value="__new" ${p && p.cat && !cats.includes(p.cat) ? 'selected' : ''}>＋ New category…</option>
               </select>`}
         </div>
-        ${!p ? `<div class="frow"><label>Opening stock</label><input id="pf-stock" type="number" inputmode="numeric" value="" placeholder="0"></div>` : ''}
+        ${!p ? `<div class="frow"><label>Opening stock</label><input id="pf-stock" type="number" inputmode="numeric" value="${prodDraft ? esc(prodDraft.stock) : ''}" placeholder="0"></div>` : ''}
         ${p ? `<div class="frow" style="display:flex;align-items:flex-end;gap:8px">
             <button class="btn-ghost" style="flex:1" onclick="toggleArch()">${p.archived ? '📦 Unarchive' : '📦 Archive'}</button>
           </div>` : ''}
@@ -920,7 +922,14 @@ function pickProdImg(inp){
   compressImage(f).then(d => { editImage = d; render(); });
 }
 function catSelChange(v){
-  if(v === '__new'){ catCustom = true; render(); }
+  if(v === '__new'){
+    // the sheet re-renders for the text input — keep what's already typed
+    prodDraft = {
+      name: $('#pf-name').value, price: $('#pf-price').value,
+      cost: $('#pf-cost').value, stock: $('#pf-stock') ? $('#pf-stock').value : ''
+    };
+    catCustom = true; render();
+  }
 }
 function readProdForm(){
   const name = ($('#pf-name').value || '').trim();
@@ -970,7 +979,7 @@ function saveProduct(){
     addEvent('new', 'New item: ' + f.name + (Math.round(openStock) > 0 ? ' (opening ' + Math.round(openStock) + ')' : ''), { productId: id });
   }
   save();
-  editingId = null; editImage = null;
+  editingId = null; editImage = null; prodDraft = null; catCustom = false;
   closeSheet();
   toast('Saved');
 }
