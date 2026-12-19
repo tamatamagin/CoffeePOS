@@ -812,23 +812,41 @@ function sheetDone(){
 /* =========================================================
    貨品管理
    ========================================================= */
+let prodCat = 'All';
+function setProdCat(c){ prodCat = c || 'All'; render(); }
 function renderProd(){
   const v = $('#view');
-  const ps = S.products.slice().sort((a,b) => (a.archived?1:0)-(b.archived?1:0) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'zh-Hant'));
-  const shown = lowFilter ? ps.filter(p => { const l = remaining(p); return l !== null && l <= S.lowStockN; }) : ps;
-  if(!shown.length){
-    const noItems = !ps.length;
+  const ps = S.products.slice().sort((a,b) => (a.archived?1:0)-(b.archived?1:0) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'en'));
+  if(!ps.length){
     v.innerHTML = `<div class="center-empty">
       <div class="big">📦</div>
-      <div class="h">${noItems ? 'No items yet' : 'No low-stock items'}</div>
-      <div>${noItems ? 'Add your first product with name, price, stock, photo' : 'Nothing below the threshold right now'}</div>
-      ${lowFilter ? `<button class="btn-ghost" style="margin-top:12px" onclick="lowFilter=false;render()">Show all items</button>` : ''}
-      ${noItems ? `<button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ New item</button>` : ''}
+      <div class="h">No items yet</div>
+      <div>Add your first product with name, price, cost, stock, photo</div>
+      <button class="btn-main" style="margin-top:12px" onclick="openProdEdit(null)">＋ New item</button>
+    </div>`;
+    return;
+  }
+  // categories present (incl. Uncategorized)
+  const catOf = p => (p.cat && p.cat.trim()) || 'Uncategorized';
+  const cats = [...new Set(ps.map(catOf))].sort((a,b) => a.localeCompare(b, 'en'));
+  const curCat = prodCat === 'All' || cats.includes(prodCat) ? prodCat : 'All';
+  let shown = curCat === 'All' ? ps : ps.filter(p => catOf(p) === curCat);
+  if(lowFilter) shown = shown.filter(p => { const l = remaining(p); return l !== null && l <= S.lowStockN; });
+  const chips = [`<button class="catchip ${curCat==='All'?'on':''}" onclick="setProdCat('All')">All <span class="n">${ps.length}</span></button>`]
+    .concat(cats.map(c => `<button class="catchip ${curCat===c?'on':''}" onclick="setProdCat('${esc(c).replace(/'/g,"\\'")}')">${esc(c)} <span class="n">${ps.filter(p=>catOf(p)===c).length}</span></button>`)).join('');
+  if(!shown.length){
+    v.innerHTML = `<div class="catbar"><div class="catwrap"><div class="catscroll">${chips}</div></div></div>
+    <div class="center-empty" style="padding:24px">
+      <div class="big">📦</div>
+      <div class="h">${lowFilter ? 'No low-stock items' : 'No items in this category'}</div>
+      ${lowFilter ? `<button class="btn-ghost" style="margin-top:12px" onclick="lowFilter=false;render()">Show all in ${esc(curCat==='All'?'all':curCat)}</button>` : ''}
     </div>`;
     return;
   }
   v.innerHTML = `
-    <div class="rangewrap"><button class="${lowFilter?'on':''}" onclick="lowFilter=!lowFilter;render()">⚠️ Low stock</button></div>
+    <div class="catbar"><div class="catwrap"><div class="catscroll">${chips}</div></div></div>
+    <div class="rangewrap"><button class="${lowFilter?'on':''}" onclick="lowFilter=!lowFilter;render()">⚠️ Low stock</button>
+      <span class="hint" style="margin:0 0 0 8px;align-self:center">${shown.length} item(s)</span></div>
     ${shown.map(p => {
       const left = remaining(p);
       const low = left !== null && left <= S.lowStockN;
@@ -836,7 +854,7 @@ function renderProd(){
         <div class="th">${p.image ? `<img src="${p.image}" alt="">` : '☕'}</div>
         <div class="mid">
           <div class="nm">${esc(p.name)}${p.archived ? ' (archived)' : ''}</div>
-          <div class="meta">${p.cat ? esc(p.cat) + ' · ' : ''}${p.stock == null ? 'Unlimited' : (low ? `<span class="low">${left} left</span>` : left + ' left') + (p.stockResetAt ? ' · reset' : '')}</div>
+          <div class="meta">${p.cat ? esc(p.cat) + ' · ' : ''}${p.stock == null ? 'Unlimited' : (low ? `<span class="low">${left} left</span>` : left + ' left')}</div>
         </div>
         <div class="pr">${money(p.price)}</div>
       </div>`;
@@ -1036,60 +1054,55 @@ async function stockCsvCopy(){
   catch(e){ sheetStack = [{ kind: 'csvText', text: stockCsvText() }]; render(); }
 }
 function clearStockRange(){ stockDateFrom = ''; stockDateTo = ''; render(); }
+let stockTab = 'add';   // add | cost | log | report
+function setStockTab(k){ stockTab = k; render(); }
+
 function renderStock(){
   const v = $('#view');
-  const ps = activeProducts();
   const logs = stockFilteredLogs();
   const allLogs = S.stockLogs.slice().sort((a,b) => b.time - a.time);
-  // 每件貨嘅成本歷史（由舊到新）
-  const byItem = new Map();
-  logs.slice().reverse().forEach(l => {
-    const k = l.productId;
-    if(!byItem.has(k)) byItem.set(k, []);
-    byItem.get(k).push(l);
-  });
   const totalCost = logs.reduce((a, l) => {
     const p = getProduct(l.productId);
     return a + (l.cost != null ? l.cost : (p ? p.cost : 0) || 0) * l.qty;
   }, 0);
-  const rangeTxt = (stockDateFrom || stockDateTo)
-    ? `${stockDateFrom || '…'} to ${stockDateTo || '…'}` : 'all dates';
-  v.innerHTML = `
-    <div class="setsec">
-      <div class="bigbtnrow">
-        <button class="btn-main" onclick="openStockIn()">＋ Add stock</button>
-      </div>
-      <div class="hint" style="margin-top:8px">Tap &ldquo;Add stock&rdquo;, enter quantities; costs are computed automatically when set.</div>
-    </div>
-    <div class="setsec">
-      <h3>Stock CSV report</h3>
-      <div class="desc">Pick a date range (from / to) — leave blank for all.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>From</label><input type="date" value="${stockDateFrom}" max="${todayKey()}" onchange="setStockFrom(this.value)"></div>
-        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>To</label><input type="date" value="${stockDateTo}" max="${todayKey()}" onchange="setStockTo(this.value)"></div>
-      </div>
-      <div class="rangewrap" style="margin-top:10px">
-        <button onclick="clearStockRange()">All dates</button>
-        ${[7,14,30].map(n => `<button onclick="setStockLast(${n})">Last ${n} days</button>`).join('')}
-      </div>
-      <div class="bigbtnrow">
-        <button class="btn-main" onclick="stockCsvDownload()">⬇ Download CSV</button>
-        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="stockCsvCopy()">Copy</button>
-      </div>
-      <div class="hint" style="margin-top:8px">Range: ${esc(rangeTxt)} · ${logs.length} record(s). Columns: Date, Time, Item, Qty, Cost/unit, Batch cost, Running unit cost.</div>
-    </div>
-    <h3 style="margin:4px 2px 10px">Logs ${logs.length ? `· cumulative cost ≈ <b>${money(totalCost)}</b>` : ''}</h3>
-    ${logs.length ? logs.map(l => {
-      const p = getProduct(l.productId);
-      const costPart = l.cost != null ? ` · ${money(l.cost)}/unit = ${money(r2(l.cost*l.qty))}` : '';
-      return `<div class="salecard">
-        <div class="hd"><span>🚚 ${esc(l.name || (p ? p.name : '?'))} +${l.qty}</span><span>${prettyDate(dkey(l.time))} ${timeOf(l.time)}</span></div>
-        <div class="li">${l.note ? esc(l.note) : ''}${costPart}${!l.note && l.cost == null ? '' : ''}</div>
-      </div>`;
-    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">No stock logs yet</div><div>Log each batch to keep restock records</div></div>`}
-    ${byItem.size ? `<div class="setsec" style="margin-top:16px">
+  const html = [];
+  // sub-tab chips
+  const tabs = [['add','＋ Add stock'], ['cost','Cost history'], ['log','All log'], ['report','Report CSV']];
+  html.push(`<div class="rangewrap" style="margin:0 0 12px">${tabs.map(([k,lb]) =>
+    `<button class="${stockTab===k?'on':''}" onclick="setStockTab('${k}')">${lb}</button>`).join('')}</div>`);
+
+  if(stockTab === 'add'){
+    const ps = activeProducts();
+    // 只顯示有存量嘅？No — 全部 active，可加貨
+    html.push(`<div class="setsec">
+      <h3>＋ Add stock</h3>
+      <div class="desc">Quick add by item. One tap opens the batch sheet with qty + cost fields.</div>
+      <div class="bigbtnrow"><button class="btn-main" onclick="openStockIn()">＋ Add stock</button></div>
+      <div class="hint" style="margin-top:8px">Enter quantities arrived this batch (0 = not logged). Leave cost blank to reuse the last cost. Stock is added to current on-hand.</div>
+    </div>`);
+    html.push(`<div class="setsec">
+      <h3>Current on-hand</h3>
+      ${ps.length ? ps.map(p => {
+        const left = remaining(p);
+        const low = left !== null && left <= S.lowStockN;
+        return `<div class="lrow">
+          <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">${left==null?'—':(low?`<span class="low" style="color:var(--danger)">${left} left</span>`:left+' left')}${p.cost!=null?' · cost '+money(p.cost):''}</div></div>
+          <button class="btn-ghost" style="flex:0 0 auto" onclick="openStockInFor('${p.id}')">＋</button>
+        </div>`;
+      }).join('') : `<div class="center-empty" style="padding:20px"><div class="big">🚚</div><div class="h">No active items</div><div>Add items in the Items tab first</div></div>`}
+    </div>`);
+  }
+  else if(stockTab === 'cost'){
+    const byItem = new Map();
+    logs.slice().reverse().forEach(l => {
+      const k = l.productId;
+      if(!byItem.has(k)) byItem.set(k, []);
+      byItem.get(k).push(l);
+    });
+    html.push(byItem.size ? byItem.size && `<div class="setsec">
       <h3>Cost history by item</h3>
-      <div class="desc">Each batch's cost, oldest first. The item's current cost is the latest one.</div>
+      <div class="desc">Each batch's cost, oldest first. "now" is the latest cost used for this item.</div>
+      <div class="rangewrap">${stockRangeHtml()}</div>
       ${[...byItem.entries()].map(([pid, ls]) => {
         const nm = ls[0].name || (getProduct(pid) || {}).name || '?';
         const pr = getProduct(pid);
@@ -1101,15 +1114,58 @@ function renderStock(){
           <div class="li">${ls.map(l => `${prettyDate(dkey(l.time)).replace(/ \(.*\)/, '')} ${timeOf(l.time)} · +${l.qty}${l.cost != null ? ' @ ' + money(l.cost) : ''}`).join('<br>')}</div>
         </div>`;
       }).join('')}
-    </div>` : ''}
-    ${(S.events && S.events.length) ? `<div class="setsec" style="margin-top:16px">
-      <h3>All changes (audit log)</h3>
-      <div class="desc">Every change: new items, edits, stock-in, archive, delete — newest first.</div>
-      ${S.events.slice().reverse().slice(0, 100).map(e => `<div class="salecard">
-        <div class="hd"><span>${esc(e.type)}</span><span>${prettyDate(dkey(e.time))} ${timeOf(e.time)}</span></div>
-        <div class="li">${esc(e.text)}</div>
-      </div>`).join('')}
-    </div>` : ''}`;
+    </div>` : `<div class="center-empty" style="padding:24px"><div class="big">💲</div><div class="h">No cost records yet</div></div>`);
+  }
+  else if(stockTab === 'log'){
+    html.push(`<div class="setsec">
+      <h3>All stock logs</h3>
+      <div class="desc">Newest first · cumulative cost ≈ <b>${money(totalCost)}</b></div>
+      <div class="rangewrap">${stockRangeHtml()}</div>
+    </div>`);
+    html.push(logs.length ? logs.map(l => {
+      const p = getProduct(l.productId);
+      const costPart = l.cost != null ? ` · ${money(l.cost)}/unit = ${money(r2(l.cost*l.qty))}` : '';
+      return `<div class="salecard">
+        <div class="hd"><span>🚚 ${esc(l.name || (p ? p.name : '?'))} +${l.qty}</span><span>${prettyDate(dkey(l.time))} ${timeOf(l.time)}</span></div>
+        <div class="li">${l.kind === 'opening' ? 'opening · ' : ''}${costPart}</div>
+      </div>`;
+    }).join('') : `<div class="center-empty" style="padding:24px"><div class="big">🚚</div><div class="h">No stock logs in this range</div></div>`);
+    if(S.events && S.events.length){
+      html.push(`<div class="setsec" style="margin-top:16px">
+        <h3>All changes (audit log)</h3>
+        <div class="desc">Every change: new items, edits, stock-in, archive, delete — newest first.</div>
+        ${S.events.slice().reverse().slice(0, 100).map(e => `<div class="salecard">
+          <div class="hd"><span>${esc(e.type)}</span><span>${prettyDate(dkey(e.time))} ${timeOf(e.time)}</span></div>
+          <div class="li">${esc(e.text)}</div>
+        </div>`).join('')}
+      </div>`);
+    }
+  }
+  else {  // report
+    html.push(`<div class="setsec">
+      <h3>Stock CSV report</h3>
+      <div class="desc">Pick a date range (from / to) — leave blank for all.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>From</label><input type="date" value="${stockDateFrom}" max="${todayKey()}" onchange="setStockFrom(this.value)"></div>
+        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>To</label><input type="date" value="${stockDateTo}" max="${todayKey()}" onchange="setStockTo(this.value)"></div>
+      </div>
+      <div class="rangewrap" style="margin-top:10px">${stockRangeHtml()}</div>
+      <div class="bigbtnrow">
+        <button class="btn-main" onclick="stockCsvDownload()">⬇ Download CSV</button>
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="stockCsvCopy()">Copy</button>
+      </div>
+      <div class="hint" style="margin-top:8px">${logs.length} record(s). Columns: Date, Time, Item, Qty, Cost/unit, Batch cost, Running unit cost.</div>
+    </div>`);
+  }
+  v.innerHTML = html.join('');
+}
+function stockRangeHtml(){
+  return `<button onclick="clearStockRange()">All dates</button>` +
+    [7,14,30].map(n => `<button onclick="setStockLast(${n})">Last ${n} days</button>`).join('');
+}
+function openStockInFor(id){
+  // same sheet but prefill only this product? simple: open full sheet
+  openStockIn();
 }
 
 function openStockIn(){
