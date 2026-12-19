@@ -49,27 +49,40 @@
 
 ### 📦 Items（貨品管理）
 
-> **v14 model（2026-12-18）：數量只經 Stock 改。** Items 只係貨品定義（名、價、類別、相）+ ⓘ cost；**冇 Quantity欄、冇 Reset counter**。新貨品有 `Opening stock` 欄（儲存時寫一條 opening log）。之後改數量一律要 Stock → Add stock。所有變動（new/edit/stockin/archive/delete）寫 `events[]`，Stock 頁底部「All changes」睇得晒。
+**模型（v15/16，2026-12-19）：數量只經 Stock 改。**
+- Items = 貨品定義：**Name、Sale price、Cost、Category (select)、Photo** — 全部必填（photo 除外）
+- **冇 Quantity 欄，冇 Reset counter**（已拆走）。
+- **新貨品**有 `Opening stock` 欄，必填 → 儲存時寫一條 `stockLogs`（`kind:'opening'`）＋ `stock = opening`
+- **改貨品（Edit item）** 只有名／價／cost／category／相／Archive／Delete；改價錢／改名／改類別都會寫一條 `events` audit log。
 
-
+- **Category chips**（頂，v17）：`All N` ＋ 每個 category ＋ 件數；揀 chip 篩類別
 - 列：縮圖／☕、名、類別、`N left`（低存量紅）、價錢；已收起嘅淡色
 - `⚠️ Low stock` 篩選掣 — 撳咗淨睇低存量；空嗰陣有 `Show all items` 掣返去晒
-- `＋`（頂 bar）：新貨品 sheet
-  - 相片：影相／揀相，canvas 壓到 760px JPEG（自動）
-  - Name、Sale price $、Cost $ (optional)、**Category `<select>`**（已用過嘅類別＋`＋ New category…` → 出打字格）、Quantity
-  - `🔄 Reset count`（數量不變，只係由而家起重新計賣咗幾多）
-  - `📦 Archive` / `Unarchive`（唔賣住，保留歷史）
-  - `🗑 Delete item`（過去單據 still 保留）
-- **剩貨計法**：`remaining = stock − soldSince(stockResetAt)`；改咗 Quantity 就 `stockResetAt = now`（新貨到 → 由而家起計）
-- Quantity 留空 = unlimited（唔計剩貨）
+- 剩貨計法：`remaining = stock − soldSince(stockResetAt)`
+  - 新貨品：`stock = opening`、`stockResetAt = 建立時間`
+  - 入貨：`stock = remaining + qty`（即現貨加新批）、`stockResetAt = now`
+  - 賣單自動扣：`soldQty(pid, stockResetAt)` 照扣
+- unlimited：`stock == null` 係舊 data 先行嘅狀態；新貨品一定要有 opening stock → 而家所有新貨都有限
 
 ### 🚚 Stock（入貨記錄）
 
-- `＋ Add stock` sheet：每個 active 貨品一行 — `qty`（今批入咗幾多件）＋ `cost/unit`（成本）
-- 入咗 >0 件 → 寫 `stockLogs`（日期時間、名、qty、cost）；**自動 `stock += qty` 同 `stockResetAt = now`**；cost 有填就更新貨品嘅 cost
-- unlimited 貨品唔會變做有限（log 照記）
+**v17：4 個 sub-tab chips 喺頂** — `＋ Add stock` · `Cost history` · `All log` · `Report CSV`
+- **Add stock**：大掣＋ **Current on-hand** 逐件（`N left · cost $X`、low 紅）＋每行一個 `＋` 掣
+- **Cost history**：per-item 成本史（逐批 old→new、`now $X`）＋日期 range
+- **All log**：逐條 stock log（newest first、opening 標記）＋ **All changes** audit log
+- **Report CSV**：From／To ＋ `All dates` / `Last 7/14/30 days` ＋ Download／Copy
+
+- `＋ Add stock` sheet：每個 active 貨品一行 — `qty`（今批入咗幾多件）＋ `cost/unit`
+  - **cost 可留空** → 沿用貨品現行 cost（`p.cost`）；有打就更新貨品 cost 同記落 log
+  - 實測：貨 80 賣咗 4 → 剩 76；入 10 → **86**（`stock = remaining + qty`，唔係 `stock + qty`）
+  - 入貨寫：`stockLogs.push({kind:'stockin'})` ＋ `addEvent('stockin', ...)`
+- **Stock CSV report**：From／To 日期（可留空 = 全部）＋ `All dates` / `Last 7/14/30 days` 快揀 ＋ ⬇ Download／Copy
+  - columns：`Date, Time, Item, Qty, Cost/unit, Batch cost, Running unit cost`
+  - 檔名：`stock.csv` 或 `stock_<from>_<to>.csv`
+  - Running unit cost = 截至嗰行嘅最新 cost（用嚟睇 price 變）
 - 頁面：逐條 log 卡（`🚚 名 +N`、日期時間、`$5/unit = $120`）＋ `cumulative cost ≈ $X`
-- **成本 histórico**：每批 log 各自記 cost，要睇「嗰批幾錢入」就睇 log；貨品嘅 `cost` 係最新嗰個
+- **Cost history by item** section：每件貨一個卡，逐批列出（old → new）＋ `now $X`（最新 cost）
+- **All changes (audit log)** section：`S.events`（new/edit/stockin/archive/delete），newest first，最多 100 條
 
 ### 📊 Reports（埋數）
 
@@ -111,19 +124,20 @@
   saleSeq: { 'YYYY-MM-DD': N },                    // 每日單號 counter
 
   products: [{
-    id, name, price, cost (null=冇), cat,
-    stock (null=unlimited), stockResetAt (ms),
+    id, name, price, cost,                     // cost 必填（新舊）
+    cat, stock, stockResetAt (ms),             // stock = 嗰刻現貨；剩 = stock − soldSince(resetAt)
     image (dataURL|null), archived (bool), sortOrder
   }],
   sales: [{
     id, time (ms), saleNo,                    // 每日序號
     lines: [{ productId, name, unitPrice, qty }],
-    gross, roundAdj, total,                    // roundAdj = total − gross
+    gross, roundAdj, total,
     roundMode, roundUnit,
     payMethod: 'Cash',
     cashGiven, change, noChange
   }],
-  stockLogs: [{ id, productId, name, qty, cost (null=冇), time, note? }]
+  stockLogs: [{ id, productId, name, qty, cost, time, kind: 'opening'|'stockin' }],
+  events: [{ id, time, type, text, productId? }]   // new/edit/stockin/archive/delete audit
 }
 ```
 
@@ -140,6 +154,7 @@
 - **打數字唔失焦**：got input 只 update 嗰行（`gotInput`），唔 re-render sheet；同樣 `stockRow` 唔 re-render
 - **iOS 坑**：`<input list>` datalist 唔 support → Category 用真 `<select>`；橫向溢出要 `.sheet *{min-width:0}`＋`max-width:100%`
 - **每日單號**：唔用 random hex（舊），用 `saleSeq[day]`
+- **數量只經 Stock（Option A）**：items 冇 Quantity 欄、冇 Reset counter；新貨 Opening stock、之後入貨記錄；入貨加落 **current on-hand**（`remaining + qty`）；所有改動寫 `events` audit
 - **顏色**：咖啡棕 `#4A342E`（header、主掣、selected）、奶油底 `#FEFADF`、赭褐 `#9D7834`（clay，No change on）、danger `#A63A2C`、muted `#6B6B5C`
 
 ---
@@ -149,7 +164,7 @@
 ```bash
 # 改 /root/coffee-pos/index.html 後：
 cd /root/coffee-pos
-#   → 改 sw.js 個版本號 (coffee-pos-v11 → v12) 每次改都要 bump！
+#   → 改 sw.js 個版本號 (coffee-pos-v16 → v17) 每次改都要 bump！
 
 # push：
 cd /root/coffee-pos-deploy
