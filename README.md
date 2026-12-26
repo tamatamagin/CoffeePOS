@@ -4,7 +4,7 @@
 單檔 HTML PWA，開網址就用得，唔使裝 app、唔使帳號、唔使上網。參考咗市集開單（marketpos）嘅做法。
 
 **Live URL:** https://tamatamagin.github.io/CoffeePOS/  
-**Latest:** v19 — rounding unit custom (Other… 1–1000), stock-in field labels (Qty in / New cost $)
+**Latest:** v20 — rounding unit custom (Other… 1–1000), stock-in field labels (Qty in / New cost $); Settings 'Offline use' card removed
 **Repo:** https://github.com/tamatamagin/CoffeePOS
 
 ---
@@ -110,7 +110,6 @@
 | Backup | ⬇ Export backup（`coffee-backup-YYYY-MM-DD.json`）＋ ⬆ Import backup |
 | Sale numbers | 每日序號 `#1, #2…`；`↺ Reset today's counter` 掣（今日計數歸零，下單返 #1） |
 | Reset all data | 雙重 confirm，清 localStorage（順手 reset UI state） |
-| Offline use | 解釋 PWA 點樣加主畫面 |
 
 ---
 

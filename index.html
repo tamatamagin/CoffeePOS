@@ -1494,10 +1494,7 @@ function renderSet(){
       <div class="desc">Fresh start. Export a backup first.</div>
       <button class="btn-danger" onclick="wipeData()">Clear everything (incl. sales)</button>
     </div>
-    <div class="setsec">
-      <h3>Offline use</h3>
-      <div class="desc">This is a PWA: open in your phone browser → Add to Home Screen; works offline, full-screen, afterwards. Desktop Chrome: install icon in the address bar.</div>
-    </div>`;
+`;
 }
 function resetSaleSeq(){
   S.saleSeq[todayKey()] = 0; save(); render();
