@@ -247,9 +247,11 @@
   /* 入貨列 */
   .lrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
   .lrow .nm{flex:1;font-weight:700;font-size:14px;min-width:0}
-  .lrow{flex-wrap:wrap}
+  .lrow{flex-wrap:wrap;align-items:flex-end}
+  .lrow .fieldwrap{flex:1 1 40%;display:flex;flex-direction:column;gap:3px;min-width:72px}
+  .lrow .fieldlabel{font-size:11px;font-weight:800;color:var(--muted);letter-spacing:.2px}
   .lrow input{
-    flex:1 1 40%;min-width:72px;border:1.5px solid var(--line);border-radius:10px;padding:8px;
+    width:100%;min-width:72px;border:1.5px solid var(--line);border-radius:10px;padding:8px;
     text-align:right;background:var(--surface);font-weight:700;
   }
   .lrow .nm{flex:1 1 100%}
@@ -354,7 +356,7 @@ function load(){
           return {
             // 'none' = no rounding — must survive reload too
             mode: ['nearest','down','up','none'].includes(rd.mode) ? rd.mode : 'nearest',
-            unit: ROUND_UNITS.includes(Number(rd.unit)) ? Number(rd.unit) : 5
+            unit: (Number.isFinite(Number(rd.unit)) && Number(rd.unit) >= 1 && Number(rd.unit) <= 1000) ? Math.round(Number(rd.unit)) : 5
           };
         })(),
         saleSeq: (o.saleSeq && typeof o.saleSeq === 'object') ? o.saleSeq : {},
@@ -659,6 +661,7 @@ function cartQty(id, d){
 /* 收款 sheet */
 function openCart(){
   sheetStack = [{ kind: 'pay', got: '', noChange: false }];
+  unitCustomOpen = !ROUND_UNITS.includes(S.round.unit);
   render();
 }
 function sheetPay(){
@@ -707,9 +710,11 @@ function sheetPay(){
             ${Object.keys(ROUND_MODES).map(m => `<option value="${m}" ${S.round.mode===m?'selected':''}>${ROUND_MODES[m]}</option>`).join('')}
             <option value="none" ${S.round.mode==='none'?'selected':''}>No rounding</option>
           </select>
-          <select onchange="setRoundUnit(this.value)" style="flex:1 1 100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+          <select onchange="setUnitSel(this.value)" style="flex:1 1 100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
             ${ROUND_UNITS.map(u => `<option value="${u}" ${S.round.unit===u?'selected':''}>$${u}</option>`).join('')}
+            <option value="other" ${ROUND_UNITS.includes(S.round.unit) ? '' : 'selected'}>Other…</option>
           </select>
+          ${unitCustomOpen || !ROUND_UNITS.includes(S.round.unit) ? `<input type="number" inputmode="numeric" min="1" max="1000" value="${ROUND_UNITS.includes(S.round.unit) ? '' : S.round.unit}" placeholder="Unit $" onchange="setUnitCustom(this.value)" style="flex:1 1 100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">` : ''}
         </div>
         <div class="ncrow">
           <button class="${sh.noChange ? 'on' : ''}" onclick="toggleNoChange()">No change</button>
@@ -749,8 +754,19 @@ function gotInput(v){
 function setRoundMode(v){
   S.round.mode = v; save(); render();
 }
+let unitCustomOpen = false;   // "Other…" picked → show the custom-unit input
 function setRoundUnit(v){
-  S.round.unit = Number(v) || 5; save(); render();
+  const n = Math.round(Number(v));
+  if(!Number.isFinite(n) || n < 1 || n > 1000){ toast('Unit must be 1–1000'); return; }
+  S.round.unit = n; save(); render();
+}
+function setUnitSel(v){
+  if(v === 'other'){ unitCustomOpen = true; render(); return; }
+  unitCustomOpen = false;
+  setRoundUnit(v);
+}
+function setUnitCustom(v){
+  setRoundUnit(v);
 }
 function toggleNoChange(){
   const sh = sheetStack[sheetStack.length - 1];
@@ -1190,17 +1206,23 @@ function sheetStockIn(){
       <div class="grab"></div>
       <h2>＋ Add stock</h2>
       <div class="sheetbody">
-        <div class="qtyline">Enter how many units arrived this batch (0 = not logged). Leave cost blank to reuse the last cost. Stock is added automatically.</div>
+        <div class="qtyline">QTY IN = how many units arrived this batch. NEW COST = new unit cost for this batch (leave blank to reuse the last cost).</div>
         ${ps.map(p => {
           const r = sh.rows.get(p.id) || {};
           const left = remaining(p);
           return `<div class="lrow">
-            <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">${left == null ? '—' : left + ' left'}${p.cost != null ? '  · cost ' + money(p.cost) : ''}</div></div>
-            <input type="number" inputmode="numeric" placeholder="qty" value="${r.qty != null ? r.qty : ''}"
-              oninput="stockRow('${p.id}','qty',this.value)">
-            <input type="number" inputmode="decimal" placeholder="${p.cost != null ? p.cost : 'cost/unit'}" style="width:88px"
-              value="${r.cost != null ? r.cost : ''}"
-              oninput="stockRow('${p.id}','cost',this.value)">
+            <div class="nm">${esc(p.name)}<div style="font-size:11px;color:var(--muted);font-weight:600">${left == null ? '—' : left + ' left'}${p.cost != null ? '  · last cost ' + money(p.cost) : ''}</div></div>
+            <div class="fieldwrap">
+              <div class="fieldlabel">Qty in</div>
+              <input type="number" inputmode="numeric" min="0" placeholder="0" value="${r.qty != null ? r.qty : ''}"
+                oninput="stockRow('${p.id}','qty',this.value)">
+            </div>
+            <div class="fieldwrap">
+              <div class="fieldlabel">New cost $</div>
+              <input type="number" inputmode="decimal" min="0" placeholder="${p.cost != null ? p.cost : 'same as last'}" style="width:88px"
+                value="${r.cost != null ? r.cost : ''}"
+                oninput="stockRow('${p.id}','cost',this.value)">
+            </div>
           </div>`;
         }).join('')}
       </div>
@@ -1440,10 +1462,13 @@ function renderSet(){
           ${Object.keys(ROUND_MODES).map(m => `<option value="${m}" ${S.round.mode===m?'selected':''}>${ROUND_MODES[m]}</option>`).join('')}
           <option value="none" ${S.round.mode==='none'?'selected':''}>No rounding</option>
         </select>
-        <select onchange="S.round.unit=Number(this.value)||5;save()" style="flex:0 0 110px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+        <select onchange="setUnitSel(this.value)" style="flex:0 0 110px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
           ${ROUND_UNITS.map(u => `<option value="${u}" ${S.round.unit===u?'selected':''}>$${u}</option>`).join('')}
+          <option value="other" ${ROUND_UNITS.includes(S.round.unit) ? '' : 'selected'}>Other…</option>
         </select>
       </div>
+      ${unitCustomOpen || !ROUND_UNITS.includes(S.round.unit) ? `<div class="frow" style="margin-top:8px"><label>Custom unit $</label>
+        <input type="number" inputmode="numeric" min="1" max="1000" value="${ROUND_UNITS.includes(S.round.unit) ? '' : S.round.unit}" onchange="setUnitCustom(this.value)" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700"></div>` : ''}
     </div>
     <div class="setsec">
       <h3>Low-stock warning (red at or below)</h3>

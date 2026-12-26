@@ -3,7 +3,8 @@
 咖啡角收銀系統 — 賣現成零食同咖啡、只收現金、離線用得、資料存喺機度。
 單檔 HTML PWA，開網址就用得，唔使裝 app、唔使帳號、唔使上網。參考咗市集開單（marketpos）嘅做法。
 
-**Live URL:** https://tamatamagin.github.io/CoffeePOS/
+**Live URL:** https://tamatamagin.github.io/CoffeePOS/  
+**Latest:** v19 — rounding unit custom (Other… 1–1000), stock-in field labels (Qty in / New cost $)
 **Repo:** https://github.com/tamatamagin/CoffeePOS
 
 ---
@@ -72,7 +73,7 @@
 - **All log**：逐條 stock log（newest first、opening 標記）＋ **All changes** audit log
 - **Report CSV**：From／To ＋ `All dates` / `Last 7/14/30 days` ＋ Download／Copy
 
-- `＋ Add stock` sheet：每個 active 貨品一行 — `qty`（今批入咗幾多件）＋ `cost/unit`
+- `＋ Add stock` sheet：每個 active 貨品一行 — 兩個輸入有標籤：**`Qty in`**（今批入咗幾多件）＋ **`New cost $`**（新 cost，留空 = 沿用舊 cost）；貨名下顯示 `N left · last cost $X`
   - **cost 可留空** → 沿用貨品現行 cost（`p.cost`）；有打就更新貨品 cost 同記落 log
   - 實測：貨 80 賣咗 4 → 剩 76；入 10 → **86**（`stock = remaining + qty`，唔係 `stock + qty`）
   - 入貨寫：`stockLogs.push({kind:'stockin'})` ＋ `addEvent('stockin', ...)`
@@ -149,7 +150,7 @@
 
 - **只收現金**（冇 QR、冇 e-pay）— 一條路，最簡單
 - **唔出單、唔駁廚房**（冇 print、冇 stock 預扣、冇 printer）
-- **抹毫子 $5 default**（nearest）；面值池 10/25/50/100/200/500，total 一定係佢哋嘅倍數
+- **抹毫子 $5 default**（nearest）；unit 揀 **$1／$5／$10／Other…（自訂 1–1000 任何整數）**；面值池 10/25/50/100/200/500
 - **「No rounding」 persists**（reload 唔會變返）
 - **打數字唔失焦**：got input 只 update 嗰行（`gotInput`），唔 re-render sheet；同樣 `stockRow` 唔 re-render
 - **iOS 坑**：`<input list>` datalist 唔 support → Category 用真 `<select>`；橫向溢出要 `.sheet *{min-width:0}`＋`max-width:100%`
