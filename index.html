@@ -335,8 +335,11 @@ const roundLabel = m => ROUND_MODES[m] || m;
 
 /* ---------- 資料 ---------- */
 const ROUND_UNITS = [1, 5, 10];
+const BACKUP_FREQ = [1, 3, 7, 14];       // days between auto backups (0 = off)
+const BACKUP_KEEP = [7, 30, 90, 180];    // days to keep auto backups
 const BLANK = () => ({ products: [], sales: [], stockLogs: [], stallName: 'Coffee Corner', shopLogo: null, lowStockN: 3,
-  round: { mode: 'nearest', unit: 5 }, saleSeq: {}, events: [] });
+  round: { mode: 'nearest', unit: 5 }, saleSeq: {}, events: [],
+  autoBackup: { freqDays: 3, keepDays: 30 }, lastAutoBackupAt: null });
 let S = BLANK();
 
 function load(){
@@ -361,6 +364,14 @@ function load(){
         })(),
         saleSeq: (o.saleSeq && typeof o.saleSeq === 'object') ? o.saleSeq : {},
         events: Array.isArray(o.events) ? o.events : [],
+        autoBackup: (() => {
+          const ab = (o.autoBackup && typeof o.autoBackup === 'object') ? o.autoBackup : {};
+          return {
+            freqDays: BACKUP_FREQ.includes(Number(ab.freqDays)) ? Number(ab.freqDays) : 3,
+            keepDays: BACKUP_KEEP.includes(Number(ab.keepDays)) ? Number(ab.keepDays) : 30
+          };
+        })(),
+        lastAutoBackupAt: Number.isFinite(Number(o.lastAutoBackupAt)) ? Number(o.lastAutoBackupAt) : null,
         lowStockN: Number.isFinite(Number(o.lowStockN)) ? Math.max(0, Math.round(Number(o.lowStockN))) : 3
       };
     }
@@ -387,11 +398,80 @@ function load(){
 function save(){
   try{
     localStorage.setItem(KEY, JSON.stringify(S));
+    autoBackupMaybe();
     return true;
   }catch(e){
     toast('Storage full: remove some photos or old sales');
     return false;
   }
+}
+
+/* ---------- native bridge (Capacitor) ---------- */
+const CAP = (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? window.Capacitor : null;
+const Plugins = CAP ? (CAP.Plugins || {}) : {};
+const FS = Plugins.Filesystem || null;
+const PREF = Plugins.Preferences || null;
+
+function b64(str){
+  return btoa(unescape(encodeURIComponent(str)));
+}
+function unb64(b64s){
+  return decodeURIComponent(escape(atob(b64s)));
+}
+async function nativeWriteDoc(name, text){
+  if(!FS) return false;
+  try{
+    await FS.writeFile({ path: name, data: b64(text), directory: 'DOCUMENTS', recursive: true });
+    return true;
+  }catch(e){ console.warn('nativeWriteDoc', e); return false; }
+}
+
+/* ---------- auto backup (app-private, Preferences) ---------- */
+const AB_KEY = 'coffee-pos.ab.v1';
+async function autoBackupMaybe(){
+  if(!PREF) return;                     // web: no native store (export JSON still manual)
+  const ab = S.autoBackup || { freqDays: 3, keepDays: 30 };
+  if(!ab.freqDays || ab.freqDays <= 0) return;
+  const last = S.lastAutoBackupAt || 0;
+  const now = Date.now();
+  if(now - last < ab.freqDays * 86400e3) return;
+  await writeAutoBackup();
+}
+async function writeAutoBackup(){
+  if(!PREF) return;
+  const now = Date.now();
+  // prune old backups (keepDays)
+  let kept = [];
+  try{ const r = await PREF.get({ key: AB_KEY }); kept = r && r.value ? JSON.parse(r.value) : []; }catch(e){ kept = []; }
+  if(!Array.isArray(kept)) kept = [];
+  const kd = (S.autoBackup && S.autoBackup.keepDays) || 30;
+  kept = kept.filter(b => b && b.t && (now - b.t) <= kd * 86400e3);
+  const snapshot = JSON.stringify(S);
+  kept.push({ t: now, size: snapshot.length, data: snapshot });
+  kept.sort((a,b) => b.t - a.t);
+  try{ await PREF.set({ key: AB_KEY, value: JSON.stringify(kept) }); }catch(e){ console.warn('auto backup save', e); }
+  S.lastAutoBackupAt = now;
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+}
+async function listAutoBackups(){
+  if(!PREF) return [];
+  try{ const r = await PREF.get({ key: AB_KEY }); const arr = r && r.value ? JSON.parse(r.value) : []; return Array.isArray(arr) ? arr : []; }
+  catch(e){ return []; }
+}
+async function restoreAutoBackup(idx){
+  const arr = await listAutoBackups();
+  const b = arr[idx];
+  if(!b || !b.data) return;
+  try{
+    localStorage.setItem(KEY, b.data);
+    load(); render();
+    toast('Restored backup from ' + prettyDate(dkey(b.t)) + ' ' + timeOf(b.t));
+  }catch(e){ toast('Restore failed: ' + e.message); }
+}
+async function clearAutoBackups(){
+  if(!PREF) return;
+  try{ await PREF.remove({ key: AB_KEY }); toast('Auto backups cleared'); }catch(e){}
+  render();
 }
 
 const activeProducts = () => S.products.filter(p => !p.archived).sort((a,b) => a.sortOrder - b.sortOrder);
@@ -1066,13 +1146,7 @@ function stockCsvName(){
   return parts.join('_') + '.csv';
 }
 function stockCsvDownload(){
-  const blob = new Blob(['\ufeff' + stockCsvText()], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = stockCsvName();
-  document.body.appendChild(a); a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  toast('Downloaded ' + stockCsvName());
+  downloadOrWrite(stockCsvName(), '\ufeff' + stockCsvText());
 }
 async function stockCsvCopy(){
   try{ await navigator.clipboard.writeText(stockCsvText()); toast('Copied'); }
@@ -1387,14 +1461,24 @@ function csvName(){
 }
 function csvDownload(){
   const { text } = csvBuild();
-  const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
+  downloadOrWrite(csvName(), '\ufeff' + text);
+}
+function downloadOrWrite(name, text){
+  if(CAP){
+    // native APK: write to the public Documents folder (visible in Files app)
+    nativeWriteDoc(name, text).then(ok => {
+      toast(ok ? 'Saved to Documents: ' + name : 'Could not write file — try Copy instead');
+    });
+    return;
+  }
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = csvName();
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  toast('Downloaded ' + csvName());
+  toast('Downloaded ' + name);
 }
 async function csvCopy(){
   const { text } = csvBuild();
@@ -1483,6 +1567,28 @@ function renderSet(){
       </div>
     </div>
     <div class="setsec">
+      <h3>Auto backup</h3>
+      <div class="desc">${CAP ? 'Keeps automatic copies inside the app (private storage). Restore any copy below if something goes wrong.' : 'Available in the Android app (APK). On this browser version use Export backup.'}</div>
+      ${CAP ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>Frequency</label>
+          <select onchange="setAutoFreq(this.value)" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+            ${BACKUP_FREQ.map(d => `<option value="${d}" ${S.autoBackup.freqDays===d?'selected':''}>Every ${d} day${d>1?'s':''}</option>`).join('')}
+          </select>
+        </div>
+        <div class="frow" style="flex:1 1 45%;margin-bottom:0"><label>Keep</label>
+          <select onchange="setAutoKeep(this.value)" style="width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);font-weight:700">
+            ${BACKUP_KEEP.map(d => `<option value="${d}" ${S.autoBackup.keepDays===d?'selected':''}>${d} days</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="hint" style="margin-top:8px">Last auto backup: ${S.lastAutoBackupAt ? prettyDate(dkey(S.lastAutoBackupAt)) + ' ' + timeOf(S.lastAutoBackupAt) : 'none yet'}</div>
+      <div class="bigbtnrow" style="margin-top:8px">
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="doAutoBackupNow()">↺ Backup now</button>
+        <button class="btn-ghost" style="flex:1;justify-content:center;display:grid;place-items:center" onclick="openAutoBackups()">↺ Restore…</button>
+      </div>` : ''}
+    </div>
+    <div class="setsec">
       <h3>Sale numbers</h3>
       <div class="desc">Each sale gets a number like <b>#1, #2…</b> that restarts every day. Reset clears the counter for today (next sale goes back to #1).</div>
       <div class="bigbtnrow">
@@ -1496,6 +1602,29 @@ function renderSet(){
     </div>
 `;
 }
+function setAutoFreq(v){ S.autoBackup.freqDays = Number(v)||3; save(); render(); }
+function setAutoKeep(v){ S.autoBackup.keepDays = Number(v)||30; save(); render(); }
+function doAutoBackupNow(){ writeAutoBackup().then(() => { render(); toast('Backup saved'); }); }
+function openAutoBackups(){
+  listAutoBackups().then(arr => { sheetStack = [{ kind: 'autobk', arr }]; render(); });
+}
+function sheetAutoBk(){
+  const arr = sheetStack[sheetStack.length - 1].arr || [];
+  return `<div class="scrim" onclick="closeSheet()">
+    <div class="sheet" onclick="event.stopPropagation()">
+      <div class="grab"></div>
+      <h2>Restore a backup</h2>
+      <div class="sheetbody">
+        ${arr.length ? arr.map((b, i) => `<div class="salecard">
+          <div class="hd"><span>${prettyDate(dkey(b.t))} ${timeOf(b.t)}</span><span>${Math.round((b.size||0)/1024)} KB</span></div>
+          <div class="li"><button class="btn-ghost" onclick="restoreAutoBackup(${i});closeSheet()">Restore</button></div>
+        </div>`).join('') : `<div class="center-empty" style="padding:20px"><div class="big">🗂</div><div class="h">No auto backups yet</div><div>Tap “Backup now” or wait for the schedule.</div></div>`}
+        ${arr.length ? `<button class="btn-danger" style="margin-top:8px" onclick="clearAutoBackups();closeSheet()">Clear all backups</button>` : ''}
+      </div>
+      <div class="rowbtns one"><button class="btn-main" onclick="closeSheet()">Close</button></div>
+    </div>
+  </div>`;
+}
 function resetSaleSeq(){
   S.saleSeq[todayKey()] = 0; save(); render();
   toast("Today's counter reset — next sale is #1");
@@ -1506,13 +1635,8 @@ function pickLogo(inp){
   compressImage(f, 240, 0.8).then(d => { S.shopLogo = d; save(); render(); toast('Logo saved'); });
 }
 function exportData(){
-  const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `coffee-backup-${todayKey()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  const name = `coffee-backup-${todayKey()}.json`;
+  downloadOrWrite(name, JSON.stringify(S, null, 1));
 }
 function importData(inp){
   const f = inp.files && inp.files[0];
@@ -1560,6 +1684,7 @@ function renderSheets(){
     else if(sh.kind === 'prodEdit') el.innerHTML = sheetProdEdit();
     else if(sh.kind === 'stockIn') el.innerHTML = sheetStockIn();
     else if(sh.kind === 'csvText') el.innerHTML = sheetCsvText();
+    else if(sh.kind === 'autobk') el.innerHTML = sheetAutoBk();
     else el.innerHTML = '';
   }catch(e){ console.error('sheet error', e); }
 }
